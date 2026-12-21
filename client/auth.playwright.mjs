@@ -26,8 +26,15 @@ try {
   let pageErrors = 0;
   page.on("pageerror", () => pageErrors++);
   const calls = [];
+  let dashboardEntryPages = 0;
   page.on("response", (r) => {
     const path = new URL(r.url()).pathname;
+    if (
+      path === "/api/entries" &&
+      r.request().method() === "GET" &&
+      new URL(page.url()).pathname === "/dashboard"
+    )
+      dashboardEntryPages++;
     if (path.startsWith("/api/auth/")) calls.push([path, r.status()]);
   });
 
@@ -75,6 +82,9 @@ try {
 
   console.log("empty workspace and first project");
   await page.getByText("No work entries yet.").waitFor();
+  await page.getByText("No project time logged yet.").waitFor();
+  await page.getByText("No technologies logged yet.").waitFor();
+  await page.locator(".metric").getByText("0%").waitFor();
   assert.equal(
     await page.getByText(/NaN|Atlas API|Orbit Web|Core Tools/).count(),
     0,
@@ -119,9 +129,35 @@ try {
   await form.getByLabel("Technology tags").press("Enter");
   await button("Save entry").click();
   await main.getByText("Review build").waitFor();
+  console.log("dashboard summary, week selection, retries and mobile layout");
+  await main.locator(".metric").getByText("35m").waitFor();
+  await main.getByText("1 this week").waitFor();
+  await main.getByText("PostgreSQL", { exact: true }).waitFor();
+  await main
+    .getByLabel("Project time distribution")
+    .getByText("35m", { exact: true })
+    .waitFor();
+  await main.getByText("Apr 6 – Apr 12").waitFor();
+  await page.route("**/api/dashboard/activity?*", (route) => route.abort(), {
+    times: 1,
+  });
+  await button("Previous week").click();
+  await button("Retry activity").click();
+  await main.getByText("No hours logged for this period.").waitFor();
+  await main.locator(".metric").getByText("35m").waitFor();
+  await button("This week").click();
+  await main.locator(".graph").getByText("Wed").waitFor();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await checkWidth();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.route("**/api/dashboard/overview", (route) => route.abort(), {
+    times: 1,
+  });
   await page.reload();
+  await button("Try again").click();
   await main.getByText("Review build").waitFor();
   await main.locator(".metric").getByText("35m").waitFor();
+  assert.equal(dashboardEntryPages, 0);
   await projects.click();
   await page.waitForURL("**/projects");
   console.log("project search, status and duplicate handling");
@@ -221,6 +257,7 @@ try {
   await page.getByText("No projects yet").waitFor();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("link", { name: "Dashboard" }).click();
+  await main.getByText("No work entries yet.").waitFor();
 
   console.log("profile and logout");
   await page.getByLabel("Profile menu").click();
@@ -255,8 +292,9 @@ try {
 } catch (error) {
   // Include only the test location. Browser error text may contain form values.
   console.log(
-    error.stack?.match(/(?:entry|auth)\.playwright\.mjs:\d+:\d+/)?.[0] ??
-      "Browser test failed",
+    error.stack?.match(
+      /(?:entry|auth|reports)\.playwright\.mjs:\d+:\d+/,
+    )?.[0] ?? "Browser test failed",
   );
   throw error;
 } finally {

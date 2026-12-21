@@ -29,7 +29,24 @@ Press **Ctrl+K** or **Cmd+K** anywhere in the workspace to search entries, proje
 
 Use **Quick entry** on the dashboard or **New entry** on the list. The form starts with an available project, today in the owner's configured time zone, one hour and Private sensitivity. Adjust the project and duration as needed, add a title and description, then choose **Save entry** or press Ctrl/Cmd+Enter. Minutes range from 0 to 59 and the combined duration must be 1–1440 minutes. To add a technology, select a matching suggestion or type a new tag and press Enter. Expand an optional section to capture an outcome, impact, blockers, learnings or next steps.
 
-The dashboard reads saved entries for its recent work, activity and totals. Each distinct tag on a task counts once toward technology usage. The Evidence shortcut filters entries with an associated evidence reference. The reference table starts empty. Creating references and uploading files are unavailable.
+### Dashboard analytics
+
+Open the [dashboard](http://127.0.0.1:5174/dashboard) to review logged time and recent tasks. Use the arrows on **Weekly activity** to change weeks and **This week** to return. The cards stay on the current reporting period. Select a row under **Time by project** to open its entries.
+
+- `GET /api/dashboard/overview` uses the owner's local date (Asia/Kolkata by default). Totals use work dates for today, the current Monday–Sunday week and the calendar month. The response includes all-time and current-week entry counts, active projects, evidence coverage, five recent entries, technology usage and all-time project totals. Historical time stays included when a project is archived.
+- `GET /api/dashboard/activity` returns seven daily minute and entry counts, including zero days. An optional date such as `?weekStart=2026-04-06` selects the week containing that date. Both endpoints require the owner session.
+- Each distinct technology on a task counts once. The chart shows each technology's share of tag uses. Evidence coverage is the percentage of all entries with at least one reference, rounded to two decimals. Empty workspaces show 0%. The Evidence shortcut opens the filtered list. Reference authoring and uploads remain unavailable.
+
+### Reports
+
+Open [Reports](http://127.0.0.1:5174/reports) to review the current week, a calendar month or an inclusive custom range. Use the arrow buttons to move by one week, one month or the length of the custom range. Expand a project to inspect its dated tasks. Select an entry to check its source.
+
+- `GET /api/reports/weekly?startDate=2026-04-08` selects Monday April 6 through Sunday April 12. Omitting the date selects the current week in the owner's time zone, which defaults to Asia/Kolkata.
+- `GET /api/reports/summary?from=2026-04-01&to=2026-04-30` requires both dates in ascending order. A single day is valid. The monthly view uses this same endpoint.
+- Reports use work dates. Every entry contributes its integer minutes once. The response gives total minutes, whole hours and remaining minutes, distinct active days, project time shares and tag counts. Each evidence reference counts, even if multiple references belong to one entry. Empty periods return zero totals and empty lists.
+- Accomplishments are entries with a recorded outcome or impact for the owner to review. Source wording is preserved. No completion status or new accomplishment is inferred. Blockers, learnings and next steps include only saved notes.
+
+Both operations require the owner session. Reports are generated on demand. **Copy report** copies plain text including private entry titles, project names and notes. Review authorization before sharing. Evidence counts are included without reference details or URLs. No automated sending, AI or external report service is involved.
 
 ### API verification
 
@@ -168,7 +185,7 @@ dotnet build server -c Release --no-restore
 dotnet test server -c Release --no-build
 ```
 
-xUnit starts its own short-lived PostgreSQL cluster on 127.0.0.1 port 55435 and verifies the target before creating any tables. The tests use a random restricted password and one disposable schema per case. The fixture shuts down and removes only its own temporary cluster. If the port is occupied, leave the listener alone. The suite applies generated EF migration scripts to its isolated schemas and checks the tag backfill against the previous schema.
+xUnit starts its own short-lived PostgreSQL cluster on 127.0.0.1 port 55435 and verifies the target before creating any tables. The tests use a random restricted password and one disposable schema per case. The fixture shuts down and removes only its own temporary cluster. If the port is occupied, leave the listener alone. The suite applies generated EF migration scripts to its isolated schemas.
 
 ## Fresh native development setup only
 

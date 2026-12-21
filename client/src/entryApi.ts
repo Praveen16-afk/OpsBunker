@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, errorMessage } from "./lib/api";
-import type { Entry } from "./data";
 
 export type Page<T> = {
   items: T[];
@@ -40,7 +39,6 @@ async function allPages<T>(path: Path, signal: AbortSignal) {
   }
 }
 
-export const loadEntries = allPages<Entry>;
 export const loadTags = allPages<{ name: string; id: string }>;
 
 // Discard responses for earlier filters and abort unfinished requests during navigation.

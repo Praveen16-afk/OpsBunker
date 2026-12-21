@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   BookOpen,
   FolderKanban,
+  FileText,
   Paperclip,
   ChartNoAxesCombined,
   ChevronsUpDown,
@@ -47,6 +48,7 @@ export function Shell({
   projects,
 }: Props) {
   const entries = useMatch("/entries/*");
+  const reports = useMatch("/reports");
   const entryPath = entries?.params["*"];
   const managing = useMatch("/projects/*");
   const id = useMatch("/projects/:projectId")?.params.projectId?.toLowerCase();
@@ -76,7 +78,7 @@ export function Shell({
         <nav>
           <p>Workspace</p>
           <Link
-            className={managing || entries ? "" : "current"}
+            className={managing || entries || reports ? "" : "current"}
             to="/dashboard"
             title="Dashboard"
             onClick={() => nav(() => filter("recent"))}
@@ -116,6 +118,15 @@ export function Shell({
             <ChartNoAxesCombined />
             Activity
           </button>
+          <Link
+            to="/reports"
+            className={reports ? "current" : ""}
+            title="Reports"
+            onClick={() => show(false)}
+          >
+            <FileText />
+            Reports
+          </Link>
           {projects.some((p) => p.status !== "Archived") && (
             <p id="projects">Projects</p>
           )}
@@ -268,6 +279,8 @@ export function Shell({
             </>
           ) : managing ? (
             "Projects"
+          ) : reports ? (
+            "Reports"
           ) : (
             "Dashboard"
           )}
