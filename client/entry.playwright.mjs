@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkReports } from "./reports.playwright.mjs";
 
 // The auth harness supplies an isolated test host with a disposable owner.
 export async function checkWorkEntries({
@@ -61,6 +62,8 @@ export async function checkWorkEntries({
   await main.getByText("Shareable Sanitized").waitFor();
   await main.getByText("PostgreSQL", { exact: true }).waitFor();
   await main.getByText("C#", { exact: true }).waitFor();
+  await checkReports({ page, main, button, checkWidth });
+  await heading("Improve checks").waitFor();
   console.log("advanced filters, URL state and keyboard search");
   await list.click();
   await field("Search work entries").fill("expanded");
@@ -92,8 +95,11 @@ export async function checkWorkEntries({
   const command = page.getByPlaceholder("Search entries, projects or actions…");
   const matches = page.waitForResponse((response) => {
     const url = new URL(response.url());
-    return url.pathname === "/api/entries" &&
-      url.searchParams.get("q") === "coverage" && response.ok();
+    return (
+      url.pathname === "/api/entries" &&
+      url.searchParams.get("q") === "coverage" &&
+      response.ok()
+    );
   });
   await command.fill("coverage");
   await matches;

@@ -14,77 +14,41 @@ import {
   BookOpen,
   FolderKanban,
   Paperclip,
-  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
-import { day, colors, duration, type Entry } from "./data";
-import { useState } from "react";
-import { useAuth } from "./auth/AuthContext";
+import { colors, duration, pretty } from "./data";
+import type { DashboardOverview, useAnalytics } from "./dashboardApi";
 
-export default function Overview({
-  entries,
-  active,
-}: {
-  entries: Entry[];
-  active: number;
-}) {
-  return (
-    <>
-      <Metrics entries={entries} active={active} />
-      <Charts entries={entries} />
-    </>
-  );
-}
+type Props = {
+  data: DashboardOverview;
+  analytics: ReturnType<typeof useAnalytics>;
+};
 
-function activity(entries: Entry[], offset: number, timeZone?: string) {
-  return Array.from({ length: 7 }, (_, i) => {
-    const date = day(i - 6 - offset, timeZone);
-    return {
-      date,
-      label: new Date(date + "T12:00").toLocaleDateString("en-US", {
-        weekday: "short",
-      }),
-      hours:
-        entries
-          .filter((e) => e.workDate === date)
-          .reduce((s, e) => s + e.minutesSpent, 0) / 60,
-    };
-  });
-}
-export function Metrics({
-  entries,
-  active,
-}: {
-  entries: Entry[];
-  active: number;
-}) {
-  const { owner } = useAuth();
-  const series = activity(entries, 0, owner?.timeZone);
-  const recent = entries.filter(
-    (e) => e.workDate >= series[0].date && e.workDate <= series[6].date,
-  );
+export default function Overview({ data, analytics }: Props) {
+  const week = analytics.activity.data;
+  const current = week?.weekStart === data.weekStart ? week.days : [];
   const metrics = [
     {
       label: "Weekly hours",
       Icon: Clock3,
-      value: duration(recent.reduce((s, e) => s + e.minutesSpent, 0)),
-      detail: "Last 7 days",
+      value: duration(data.weekMinutes),
+      detail: "This week",
       color: colors[0],
-      points: series.map((s) => s.hours),
+      points: current.map((d) => d.minutes),
     },
     {
       label: "Total entries",
       Icon: BookOpen,
-      value: entries.length,
-      detail: "+" + recent.length + " this week",
+      value: data.totalEntries,
+      detail: data.entriesThisWeek + " this week",
       color: colors[1],
-      points: series.map(
-        (s) => recent.filter((e) => e.workDate === s.date).length,
-      ),
+      points: current.map((d) => d.entryCount),
     },
     {
       label: "Active projects",
       Icon: FolderKanban,
-      value: active,
+      value: data.activeProjects,
       detail: "In progress",
       color: colors[2],
       points: [],
@@ -92,46 +56,53 @@ export function Metrics({
     {
       label: "Evidence coverage",
       Icon: Paperclip,
-      value: "—",
-      detail: "Not available yet",
+      value: data.evidenceCoveragePercentage + "%",
+      detail:
+        data.entriesWithEvidence +
+        " of " +
+        data.totalEntries +
+        (data.totalEntries === 1 ? " entry" : " entries"),
       color: colors[3],
       points: [],
     },
   ];
   return (
-    <section className="metrics">
-      {metrics.map(({ label, Icon, value, detail, color, points }, i) => (
-        <div className="panel metric" key={label}>
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Icon size={16} color={color} />
-            {label}
-          </div>
-          <strong>{value}</strong>
-          <small>{detail}</small>
-          {points.some((v) => v > 0) && (
-            <div className="spark" aria-hidden>
-              <ResponsiveContainer>
-                <AreaChart
-                  data={points.map((y) => ({ y }))}
-                  accessibilityLayer={false}
-                >
-                  <Fade id={"mini" + i} color={color} />
-                  <Area
-                    type="monotone"
-                    dataKey="y"
-                    strokeWidth={1.7}
-                    stroke={color}
-                    fill={"url(#mini" + i + ")"}
-                    fillOpacity={1}
-                    isAnimationActive={false}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+    <>
+      <section className="metrics">
+        {metrics.map(({ label, Icon, value, detail, color, points }, i) => (
+          <div className="panel metric" key={label}>
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Icon size={16} color={color} />
+              {label}
             </div>
-          )}
-        </div>
-      ))}
-    </section>
+            <strong>{value}</strong>
+            <small>{detail}</small>
+            {points.some((v) => v > 0) && (
+              <div className="spark" aria-hidden>
+                <ResponsiveContainer>
+                  <AreaChart
+                    data={points.map((y) => ({ y }))}
+                    accessibilityLayer={false}
+                  >
+                    <Fade id={"mini" + i} color={color} />
+                    <Area
+                      type="monotone"
+                      dataKey="y"
+                      strokeWidth={1.7}
+                      stroke={color}
+                      fill={"url(#mini" + i + ")"}
+                      fillOpacity={1}
+                      isAnimationActive={false}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+        ))}
+      </section>
+      <Charts data={data} analytics={analytics} />
+    </>
   );
 }
 function Fade({ id, color }: { id: string; color: string }) {
@@ -144,16 +115,33 @@ function Fade({ id, color }: { id: string; color: string }) {
     </defs>
   );
 }
-export function Charts({ entries }: { entries: Entry[] }) {
-  const [offset, setOffset] = useState(0);
-  const { owner } = useAuth();
-  const data = activity(entries, offset, owner?.timeZone);
-  const counts = new Map<string, number>();
-  for (const e of entries)
-    for (const tag of e.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-  const ranked = Array.from(counts, ([name, value]) => ({ name, value })).sort(
-    (a, b) => b.value - a.value,
-  );
+function shifted(date: string, offset: number) {
+  const d = new Date(date + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + offset);
+  return d.toISOString().slice(0, 10);
+}
+
+function Charts({ data: overview, analytics }: Props) {
+  const { week, selectWeek, activity } = analytics;
+  const start = week || overview.weekStart;
+  const end = shifted(start, 6);
+  const label = (date: string) =>
+    date.slice(0, 4) === overview.today.slice(0, 4) &&
+    start.slice(0, 4) === end.slice(0, 4)
+      ? pretty(date)
+      : pretty(date) + ", " + date.slice(0, 4);
+  const data =
+    activity.data?.days.map((d) => ({
+      ...d,
+      label: new Date(d.date + "T12:00").toLocaleDateString("en-US", {
+        weekday: "short",
+      }),
+      hours: d.minutes / 60,
+    })) ?? [];
+  const ranked = overview.technologyUsage.map((t) => ({
+    name: t.name,
+    value: t.uses,
+  }));
   const total = ranked.reduce((n, t) => n + t.value, 0);
   const slices =
     ranked.length > 5
@@ -169,25 +157,57 @@ export function Charts({ entries }: { entries: Entry[] }) {
   return (
     <section className="charts">
       <div className="panel graph">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2>Weekly activity</h2>
-          <label className="relative">
-            <select
-              aria-label="Activity period"
-              value={offset}
-              onChange={(e) => setOffset(+e.target.value)}
-              className="appearance-none rounded-md border py-1 pl-2 pr-7 text-xs"
-            >
-              <option value="0">Last 7 days</option>
-              <option value="7">Previous 7 days</option>
-            </select>
-            <ChevronDown
-              className="pointer-events-none absolute right-2 top-2"
-              size={13}
-            />
-          </label>
+          <div className="flex items-center gap-1 text-xs">
+            {start !== overview.weekStart && (
+              <button
+                className="rounded px-2 py-1 hover:bg-muted"
+                onClick={() => selectWeek("")}
+              >
+                This week
+              </button>
+            )}
+            <div className="flex items-center gap-1 rounded-md border">
+              <button
+                className="rounded p-1.5 hover:bg-muted"
+                aria-label="Previous week"
+                disabled={start <= "0001-01-08"}
+                onClick={() => selectWeek(shifted(start, -7))}
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <span aria-live="polite">
+                {label(start)} – {label(end)}
+              </span>
+              <button
+                className="rounded p-1.5 hover:bg-muted disabled:opacity-40"
+                aria-label="Next week"
+                disabled={start >= "9999-12-20"}
+                onClick={() => selectWeek(shifted(start, 7))}
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
         </div>
-        {!data.some((d) => d.hours) ? (
+        {activity.loading ? (
+          <div
+            role="status"
+            aria-label="Loading weekly activity"
+            className="mt-5 h-44 animate-pulse rounded bg-muted/50"
+          />
+        ) : activity.error ? (
+          <div
+            role="alert"
+            className="grid h-44 content-center justify-items-center gap-2 text-muted-foreground"
+          >
+            Couldn’t load weekly activity.
+            <button className="underline" onClick={activity.retry}>
+              Retry activity
+            </button>
+          </div>
+        ) : !data.some((d) => d.hours) ? (
           <p className="grid h-44 place-items-center text-muted-foreground">
             No hours logged for this period.
           </p>
@@ -216,7 +236,7 @@ export function Charts({ entries }: { entries: Entry[] }) {
                 <YAxis
                   axisLine={false}
                   tickLine={false}
-                  width={33}
+                  width="auto"
                   tickMargin={10}
                   unit="h"
                   fontSize={12}
@@ -250,7 +270,7 @@ export function Charts({ entries }: { entries: Entry[] }) {
       </div>
       <div className="panel graph">
         <h2>Technology usage</h2>
-        {!usage.length ? (
+        {!total ? (
           <p className="grid h-44 place-items-center text-muted-foreground">
             No technologies logged yet.
           </p>
@@ -279,11 +299,8 @@ export function Charts({ entries }: { entries: Entry[] }) {
               </div>
             </div>
             <ul className="min-w-0 grow space-y-3">
-              {usage.map((u) => (
-                <li
-                  className="flex items-center gap-2 text-[13px]"
-                  key={u.name}
-                >
+              {usage.map((u, i) => (
+                <li className="flex items-center gap-2 text-[13px]" key={i}>
                   <i
                     className="size-2 shrink-0 rounded-full"
                     style={{ background: u.fill }}

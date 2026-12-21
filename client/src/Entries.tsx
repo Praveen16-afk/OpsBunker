@@ -41,6 +41,7 @@ import {
 } from "./data";
 import { entryError, useRead, useSearchPending, type Page } from "./entryApi";
 import { EntryForm } from "./EntryForm";
+import type { RecentEntry } from "./dashboardApi";
 import { projectColor, type Project } from "./projects";
 
 export function EntryLoading() {
@@ -79,7 +80,7 @@ export function EntryRows({
   projects,
   recent = false,
 }: {
-  entries: Entry[];
+  entries: (Entry | RecentEntry)[];
   projects: Project[];
   recent?: boolean;
 }) {
@@ -110,7 +111,7 @@ export function EntryRows({
               <span className="block truncate font-medium text-foreground">
                 {e.title}
               </span>
-              {!recent && (e.category || e.tags.length > 0) && (
+              {!recent && "tags" in e && (e.category || e.tags.length > 0) && (
                 <small className="truncate">
                   {[e.category && readable(e.category), ...e.tags]
                     .filter(Boolean)
@@ -156,7 +157,7 @@ export function Recent({
   entries,
   projects,
 }: {
-  entries: Entry[];
+  entries: RecentEntry[];
   projects: Project[];
 }) {
   return (
@@ -171,7 +172,7 @@ export function Recent({
         </Link>
       </div>
       {entries.length ? (
-        <EntryRows entries={entries.slice(0, 5)} projects={projects} recent />
+        <EntryRows entries={entries} projects={projects} recent />
       ) : (
         <p className="p-7 text-center text-muted-foreground">
           No work entries yet.

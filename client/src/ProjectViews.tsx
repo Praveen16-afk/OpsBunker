@@ -28,7 +28,8 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { api, ApiError, errorMessage } from "./lib/api";
-import { duration, type Entry } from "./data";
+import { duration } from "./data";
+import type { ProjectTime } from "./dashboardApi";
 import {
   projectColor,
   statuses,
@@ -128,10 +129,10 @@ export function ProjectsError({
 export type ProjectFilters = { query: string; status: string };
 export const clearFilters = { query: "", status: "" };
 
-type ProjectProps = { entries: Entry[]; open: OpenProjectDialog };
+type ProjectProps = { distribution: ProjectTime[]; open: OpenProjectDialog };
 export function ProjectList({
   projects,
-  entries,
+  distribution,
   open,
   filters,
   change,
@@ -150,7 +151,7 @@ export function ProjectList({
           field?.toLowerCase().includes(term),
         )),
   );
-  const linked = new Set(entries.map((e) => e.projectId));
+  const linked = new Set(distribution.map((e) => e.projectId));
   return (
     <>
       <div className="welcome">
@@ -322,7 +323,7 @@ export function ProjectList({
 export function ProjectDetails({
   id,
   project,
-  entries,
+  distribution,
   open,
   updated,
   viewEntries,
@@ -368,7 +369,8 @@ export function ProjectDetails({
   if (!project || state === "missing")
     return <ProjectsError message="Project not found." />;
   const p = project;
-  const linked = entries.filter((e) => e.projectId === p.id);
+  const stats = distribution.find((e) => e.projectId === p.id);
+  const count = stats?.entryCount ?? 0;
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -427,16 +429,14 @@ export function ProjectDetails({
             <dl className="mt-4 grid grid-cols-2 gap-2 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:mt-1 [&_dd]:font-mono [&_dd]:text-lg">
               <div>
                 <dt>Work entries</dt>
-                <dd>{linked.length}</dd>
+                <dd>{count}</dd>
               </div>
               <div>
                 <dt>Time logged</dt>
-                <dd>
-                  {duration(linked.reduce((sum, e) => sum + e.minutesSpent, 0))}
-                </dd>
+                <dd>{duration(stats?.minutes ?? 0)}</dd>
               </div>
             </dl>
-            {linked.length > 0 && (
+            {count > 0 && (
               <button
                 className="mt-4 flex items-center gap-2 text-[13px] text-violet-700 hover:underline dark:text-violet-300"
                 onClick={() => viewEntries(p.id)}
@@ -460,13 +460,13 @@ export function ProjectDetails({
             <Button
               variant="ghost"
               className="h-10 w-full justify-start gap-3 text-red-700 dark:text-red-400"
-              disabled={!!linked.length}
+              disabled={!!count}
               onClick={() => open({ kind: "delete", project: p })}
             >
               <Trash2 />
               Delete project
             </Button>
-            {linked.length > 0 && (
+            {count > 0 && (
               <small className="px-3 pb-2">
                 Projects with entries cannot be deleted.
               </small>

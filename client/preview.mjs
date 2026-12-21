@@ -32,6 +32,40 @@ try {
   await page.route(/\/api\/(entries|tags)\?/, (route) =>
     route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 100 } }),
   );
+  // Keep the standalone empty-workspace screenshot fixture offline.
+  const weekStart = "2026-12-21";
+  await page.route("**/api/dashboard/overview", (route) =>
+    route.fulfill({
+      json: {
+        today: weekStart,
+        weekStart,
+        todayMinutes: 0,
+        weekMinutes: 0,
+        monthMinutes: 0,
+        totalEntries: 0,
+        entriesThisWeek: 0,
+        activeProjects: 1,
+        entriesWithEvidence: 0,
+        evidenceCoveragePercentage: 0,
+        recentEntries: [],
+        technologyUsage: [],
+        projectDistribution: [],
+      },
+    }),
+  );
+  await page.route("**/api/dashboard/activity**", (route) =>
+    route.fulfill({
+      json: {
+        weekStart,
+        weekEnd: "2026-12-27",
+        days: Array.from({ length: 7 }, (_, i) => ({
+          date: "2026-12-" + (21 + i),
+          minutes: 0,
+          entryCount: 0,
+        })),
+      },
+    }),
+  );
   await page.goto("http://127.0.0.1:5174/dashboard");
   await page.getByText("Weekly activity").waitFor();
   await page.evaluate(() => document.fonts.ready);

@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 using OpsBunker.API.Data;
 using OpsBunker.API.Features.Auth;
+using OpsBunker.API.Features.Dashboard;
 using OpsBunker.API.Features.Projects;
+using OpsBunker.API.Features.Reports;
 using OpsBunker.API.Features.Entries;
 using OpsBunker.API.Features.Tags;
 using Microsoft.AspNetCore.Mvc;
@@ -13,6 +15,9 @@ var connection = DatabaseSettings.Connection(builder.Configuration, builder.Envi
 builder.Services.AddControllersWithViews(options =>
     options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
 builder.AddOwnerAuthentication();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<DashboardService>();
+builder.Services.AddScoped<ReportService>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddOptions<EntryLimits>().BindConfiguration("EntryLimits")
     .ValidateDataAnnotations().ValidateOnStart();

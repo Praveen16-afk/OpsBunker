@@ -4,15 +4,11 @@ import { Plus, CalendarDays } from "lucide-react";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 import { Button } from "@/components/ui/button";
 import { Shell } from "./Shell";
-import {
-  EntryLoading,
-  EntryError,
-  EntryList,
-  EntryPage,
-  Recent,
-} from "./Entries";
+import { EntryError, EntryList, EntryPage, Recent } from "./Entries";
 import { EntrySheet } from "./EntryForm";
-import { loadEntries, useRead } from "./entryApi";
+import { useAnalytics } from "./dashboardApi";
+import { DashboardSkeleton, ProjectDistribution } from "./DashboardPanels";
+import { duration } from "./data";
 import { useMatch, useNavigate } from "react-router-dom";
 import {
   clearFilters,
@@ -25,6 +21,7 @@ import { ProjectDialog } from "./ProjectDialog";
 import { useProjects, type ProjectAction } from "./projects";
 
 const Overview = lazy(() => import("./Charts"));
+const Reports = lazy(() => import("./reports/Reports"));
 
 export default function Dashboard({
   dark,
@@ -51,12 +48,12 @@ export default function Dashboard({
   const [search, setSearch] = useState(false);
   const entryRoute = useMatch("/entries/*");
   const listing = useMatch("/entries");
-  const history = useRead(
-    !entryRoute ? "/api/entries" : null,
-    revision,
-    loadEntries,
+  const reports = useMatch("/reports");
+  const analytics = useAnalytics(
+    entryRoute || reports ? null : managing ? "projects" : "dashboard",
   );
-  const entries = history.data ?? [];
+  const { overview } = analytics;
+  const data = overview.data;
   const createProject = () => edit({ kind: "create" });
   const quick = () => {
     if (loading || error) return;
@@ -83,7 +80,7 @@ export default function Dashboard({
       navigate("/entries?hasEvidence=true");
       return;
     }
-    if (managing || entryRoute) navigate("/dashboard");
+    if (managing || entryRoute || reports) navigate("/dashboard");
     if (section === "activity")
       setTimeout(
         () => document.querySelector(".charts")?.scrollIntoView(),
@@ -101,7 +98,13 @@ export default function Dashboard({
       filter={dashboard}
     >
       <main>
-        {loading ? (
+        {reports ? (
+          <Suspense fallback={<p role="status">Loading reports…</p>}>
+            <Reports revision={revision} />
+          </Suspense>
+        ) : loading && !managing && !entryRoute ? (
+          <DashboardSkeleton />
+        ) : loading ? (
           <ProjectsLoading />
         ) : error ? (
           <ProjectsError message={error} retry={retry} />
@@ -117,16 +120,20 @@ export default function Dashboard({
             projects={projects}
             createProject={createProject}
           />
-        ) : history.loading ? (
-          <EntryLoading />
-        ) : history.error ? (
-          <EntryError error={history.error} retry={history.retry} />
+        ) : overview.error ? (
+          <EntryError error={overview.error} retry={overview.retry} />
+        ) : !data ? (
+          managing ? (
+            <ProjectsLoading />
+          ) : (
+            <DashboardSkeleton />
+          )
         ) : id ? (
           <ProjectDetails
             key={id}
             id={id}
             project={projects.find((p) => p.id === id)}
-            entries={entries}
+            distribution={data.projectDistribution}
             open={edit}
             updated={updated}
             viewEntries={(projectId) =>
@@ -136,7 +143,7 @@ export default function Dashboard({
         ) : managing ? (
           <ProjectList
             projects={projects}
-            entries={entries}
+            distribution={data.projectDistribution}
             open={edit}
             filters={filters}
             change={changeFilters}
@@ -144,31 +151,45 @@ export default function Dashboard({
         ) : (
           <>
             <div className="welcome">
-              <div>
+              <div className="contents sm:block">
                 <h1>Welcome back{greeting}</h1>
-                <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
-                  <CalendarDays size={15} />
-                  {new Date().toLocaleDateString("en-US", {
-                    timeZone: owner?.timeZone,
-                    weekday: "long",
-                    month: "long",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
-                </p>
+                <div className="order-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground sm:mt-1">
+                  <span className="flex w-full items-center gap-2 sm:w-auto">
+                    <CalendarDays size={15} />
+                    {new Date(data.today + "T12:00").toLocaleDateString(
+                      "en-US",
+                      {
+                        weekday: "long",
+                        month: "long",
+                        day: "numeric",
+                        year: "numeric",
+                      },
+                    )}
+                  </span>
+                  <span>
+                    Today{" "}
+                    <span className="font-mono text-foreground">
+                      {duration(data.todayMinutes)}
+                    </span>
+                  </span>
+                  <span>
+                    This month{" "}
+                    <span className="font-mono text-foreground">
+                      {duration(data.monthMinutes)}
+                    </span>
+                  </span>
+                </div>
               </div>
               <Button onClick={quick} className="primary">
                 <Plus />
                 {canLog ? "Quick entry" : "New project"}
               </Button>
             </div>
-            <Suspense fallback={<p role="status">Loading activity…</p>}>
-              <Overview
-                entries={entries}
-                active={projects.filter((p) => p.status === "Active").length}
-              />
+            <Suspense fallback={<DashboardSkeleton />}>
+              <Overview data={data} analytics={analytics} />
+              <Recent projects={projects} entries={data.recentEntries} />
+              <ProjectDistribution projects={data.projectDistribution} />
             </Suspense>
-            <Recent projects={projects} entries={entries} />
           </>
         )}
       </main>

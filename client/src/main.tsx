@@ -36,7 +36,8 @@ function App() {
   const toggle = () => setDark((value) => !value);
   const { owner, checking, unavailable, retry } = useAuth();
   useLayoutEffect(() => {
-    if (pathname.startsWith("/entries")) window.scrollTo(0, 0);
+    if (pathname.startsWith("/entries") || pathname === "/reports")
+      window.scrollTo(0, 0);
   }, [pathname]);
   useLayoutEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -53,7 +54,9 @@ function App() {
               ? "Work entries"
               : pathname.startsWith("/projects")
                 ? "Projects"
-                : "Dashboard"
+                : pathname === "/reports"
+                  ? "Reports"
+                  : "Dashboard"
             : "Sign in") + " · OpsBunker";
   }, [owner, checking, unavailable, pathname]);
 
@@ -92,6 +95,7 @@ function App() {
             }
           >
             <Route path="/dashboard" />
+            <Route path="/reports" />
             <Route path="/entries" />
             <Route path="/entries/new" />
             <Route path="/entries/:entryId" />

@@ -11,6 +11,7 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 type RequestOptions = { method?: Method; body?: unknown; signal?: AbortSignal };
 
 export const sessionExpired = "opsbunker:session-expired";
+export const analyticsChanged = "opsbunker:analytics-changed";
 
 export async function api<T = void>(
   path: `/api/${string}`,
@@ -58,6 +59,12 @@ export async function api<T = void>(
       throw new ApiError(400, message);
     }
     throw new ApiError(response.status);
+  }
+  if (
+    method !== "GET" &&
+    /^\/api\/(entries|projects|evidence)(\/|$)/.test(path)
+  ) {
+    window.dispatchEvent(new Event(analyticsChanged));
   }
   if (response.status === 204) return undefined as T;
   return response.json();
