@@ -6,6 +6,7 @@ using OpsBunker.API.Features.Dashboard;
 using OpsBunker.API.Features.Projects;
 using OpsBunker.API.Features.Reports;
 using OpsBunker.API.Features.Entries;
+using OpsBunker.API.Features.Export;
 using OpsBunker.API.Features.Tags;
 using Microsoft.AspNetCore.Mvc;
 
@@ -18,6 +19,7 @@ builder.AddOwnerAuthentication();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<ReportService>();
+builder.Services.AddScoped<ExportService>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddOptions<EntryLimits>().BindConfiguration("EntryLimits")
     .ValidateDataAnnotations().ValidateOnStart();

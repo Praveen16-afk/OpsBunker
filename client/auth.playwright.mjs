@@ -293,7 +293,7 @@ try {
   // Include only the test location. Browser error text may contain form values.
   console.log(
     error.stack?.match(
-      /(?:entry|auth|reports)\.playwright\.mjs:\d+:\d+/,
+      /(?:entry|auth|reports|export)\.playwright\.mjs:\d+:\d+/,
     )?.[0] ?? "Browser test failed",
   );
   throw error;

@@ -1,0 +1,54 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace OpsBunker.API.Features.Export;
+
+public sealed class UnsafeExportException : Exception { }
+
+public static class ExportSafety
+{
+    // DTOs exclude all operational and Identity data. This additional check blocks
+    // recognizable credentials pasted into otherwise permitted text.
+    private static readonly Regex Credential = new(
+        @"\b(password|pwd|passwordhash|connectionstrings?|client[_-]?secret|api[_-]?key|access[_-]?token|refresh[_-]?token|opsbunker\.session|authorization|cookie|set-cookie)\s*[""']?\s*[:=]\s*\S" +
+        @"|\bbearer\s+[a-z0-9._~-]{12,}|\b(?:postgres(?:ql)?|mongodb(?:\+srv)?|https?)://[^/\s]+@" +
+        @"|\b(?:host|server|data source)\s*=[^;\r\n]+;\s*(?:port|database|initial catalog|user id|username)\s*=" +
+        @"|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
+
+    public static void CheckText(string text)
+    {
+        if (Credential.IsMatch(text)) throw new UnsafeExportException();
+    }
+
+    private sealed class CheckedString : JsonConverter<string>
+    {
+        public override string? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+            => throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+        {
+            CheckText(value);
+            writer.WriteStringValue(value);
+        }
+    }
+
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        Converters = { new CheckedString() }
+    };
+
+    public static byte[] JsonBytes(PrivateExport backup)
+    {
+        foreach (var reference in backup.EvidenceReferences)
+        {
+            if (reference.Url is not { } url) continue;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+                uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+                throw new UnsafeExportException();
+        }
+        return JsonSerializer.SerializeToUtf8Bytes(backup, Options);
+    }
+}

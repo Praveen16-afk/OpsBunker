@@ -48,6 +48,15 @@ Open [Reports](http://127.0.0.1:5174/reports) to review the current week, a cale
 
 Both operations require the owner session. Reports are generated on demand. **Copy report** copies plain text including private entry titles, project names and notes. Review authorization before sharing. Evidence counts are included without reference details or URLs. No automated sending, AI or external report service is involved.
 
+### Download your data
+
+Open [Settings](http://127.0.0.1:5174/settings) for a full private backup or [Reports](http://127.0.0.1:5174/reports) to export the selected period. Choose a format, optionally select dates and a project, review the scope, check the confirmation and choose **Download**. Clearing both dates and choosing **All projects** includes the entire workspace in JSON. Any filter makes the JSON file a partial export.
+
+- **Private JSON** uses `GET /api/export?format=json`. Schema version 1 includes a UTC export timestamp, filter scope, time zone, projects, work entries, tags, entry-tag links and evidence references. IDs and timestamps preserve relationships. Unfiltered backups include archived and empty projects and unused tags. The browser supplies the local theme via `X-OpsBunker-Theme` (dark or light). Direct API downloads without this header have a null theme. Identity, credentials, cookies, application configuration and search indexes are excluded. The file is unencrypted. Store it in an encrypted location.
+- **Professional Markdown** uses `GET /api/export?format=md`. It groups only Shareable Sanitized entries by project and work date. It includes project names, titles, time, tags, outcomes, impact and learnings. Entries with recorded results are marked for accomplishment review. Evidence is off by default. Authorize `includeEvidence=true` only if every selected reference may be shared. This adds labels and simple identifiers, omitting reference URLs and descriptions. Check the text against your organization's policy before external use. Classification alone cannot verify the contents of a note.
+
+Both formats accept independent inclusive `from` and `to` dates (YYYY-MM-DD) and an optional `projectId`. Example — `GET /api/export?format=md&from=2026-04-01&to=2026-04-30`. Requests require an owner session. Invalid filters return 400. Unknown or inaccessible projects return 404. Recognizable credential patterns and unsafe evidence URLs in a backup block the download with 422. The checks cannot recognize every secret in free text. Never enter credentials or restricted data.
+
 ### API verification
 
 Use [Scalar](http://127.0.0.1:5280/scalar/v1) with the authenticated session and CSRF header described below. Keep work descriptions generic and permitted.
