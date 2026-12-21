@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Copy, FileText, LockKeyhole } from "lucide-react";
+import { Copy, Download, FileText, LockKeyhole } from "lucide-react";
+import type { ExportSelection } from "../export/ExportDialog";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,7 +37,7 @@ function CopyReport({ report }: { report?: WorkReport }) {
   }
   return (
     <>
-      <Button className="primary" disabled={!report?.entryCount} onClick={copy}>
+      <Button variant="outline" disabled={!report?.entryCount} onClick={copy}>
         <Copy />
         Copy report
       </Button>
@@ -64,7 +65,13 @@ function CopyReport({ report }: { report?: WorkReport }) {
   );
 }
 
-export default function Reports({ revision }: { revision: number }) {
+export default function Reports({
+  revision,
+  openExport,
+}: {
+  revision: number;
+  openExport: (selection: ExportSelection) => void;
+}) {
   const { owner } = useAuth();
   const today = day(0, owner?.timeZone);
   const [period, setPeriod] = useState<Period>(() =>
@@ -84,7 +91,17 @@ export default function Reports({ revision }: { revision: number }) {
     <>
       <div className="welcome">
         <h1>Reports</h1>
-        <CopyReport report={data} />
+        <div className="flex flex-wrap gap-2">
+          <CopyReport report={data} />
+          <Button
+            className="primary"
+            disabled={!valid(period)}
+            onClick={() => openExport({ format: "md", from, to })}
+          >
+            <Download />
+            Export
+          </Button>
+        </div>
       </div>
       <PeriodPicker today={today} period={period} onChange={setPeriod} />
       {!valid(period) ? (
@@ -134,8 +151,8 @@ export default function Reports({ revision }: { revision: number }) {
                   {data.privateEntryCount > 0
                     ? `Includes ${data.privateEntryCount} private ${data.privateEntryCount === 1 ? "entry" : "entries"}. `
                     : ""}
-                  Review permissions before sharing. Only evidence counts are
-                  included.
+                  Copy report includes private notes and evidence counts. Use
+                  Export for a sanitized Markdown report.
                 </p>
                 <Breakdown report={data} />
                 <Results report={data} />

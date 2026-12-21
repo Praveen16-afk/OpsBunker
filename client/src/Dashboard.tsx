@@ -19,6 +19,8 @@ import {
 } from "./ProjectViews";
 import { ProjectDialog } from "./ProjectDialog";
 import { useProjects, type ProjectAction } from "./projects";
+import { ExportDialog, type ExportSelection } from "./export/ExportDialog";
+import { Settings } from "./export/Settings";
 
 const Overview = lazy(() => import("./Charts"));
 const Reports = lazy(() => import("./reports/Reports"));
@@ -49,8 +51,14 @@ export default function Dashboard({
   const entryRoute = useMatch("/entries/*");
   const listing = useMatch("/entries");
   const reports = useMatch("/reports");
+  const settings = useMatch("/settings");
+  const [selection, openExport] = useState<ExportSelection | null>(null);
   const analytics = useAnalytics(
-    entryRoute || reports ? null : managing ? "projects" : "dashboard",
+    entryRoute || reports || settings
+      ? null
+      : managing
+        ? "projects"
+        : "dashboard",
   );
   const { overview } = analytics;
   const data = overview.data;
@@ -66,6 +74,7 @@ export default function Dashboard({
         (event.ctrlKey || event.metaKey) &&
         event.key.toLowerCase() === "k" &&
         !sheet &&
+        !selection &&
         !editor
       ) {
         event.preventDefault();
@@ -74,13 +83,13 @@ export default function Dashboard({
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [sheet, editor]);
+  }, [sheet, editor, selection]);
   function dashboard(section: string) {
     if (section === "evidence") {
       navigate("/entries?hasEvidence=true");
       return;
     }
-    if (managing || entryRoute || reports) navigate("/dashboard");
+    if (managing || entryRoute || reports || settings) navigate("/dashboard");
     if (section === "activity")
       setTimeout(
         () => document.querySelector(".charts")?.scrollIntoView(),
@@ -98,16 +107,20 @@ export default function Dashboard({
       filter={dashboard}
     >
       <main>
-        {reports ? (
-          <Suspense fallback={<p role="status">Loading reports…</p>}>
-            <Reports revision={revision} />
-          </Suspense>
-        ) : loading && !managing && !entryRoute ? (
-          <DashboardSkeleton />
-        ) : loading ? (
-          <ProjectsLoading />
+        {loading ? (
+          managing || entryRoute || reports || settings ? (
+            <ProjectsLoading />
+          ) : (
+            <DashboardSkeleton />
+          )
         ) : error ? (
           <ProjectsError message={error} retry={retry} />
+        ) : settings ? (
+          <Settings dark={dark} toggle={toggle} openExport={openExport} />
+        ) : reports ? (
+          <Suspense fallback={<p role="status">Loading reports…</p>}>
+            <Reports revision={revision} openExport={openExport} />
+          </Suspense>
         ) : listing ? (
           <EntryList
             projects={projects}
@@ -193,6 +206,13 @@ export default function Dashboard({
           </>
         )}
       </main>
+      {selection && (
+        <ExportDialog
+          initial={selection}
+          projects={projects}
+          close={() => openExport(null)}
+        />
+      )}
       {editor && (
         <ProjectDialog
           action={editor}

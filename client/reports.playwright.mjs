@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkExports } from "./export.playwright.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -28,6 +29,7 @@ export async function checkReports({ page, main, button, checkWidth }) {
       fullPage: true,
     });
 
+  await checkExports({ page, button, checkWidth });
   // Capture the output without modifying the developer's OS clipboard.
   await page.evaluate(() =>
     Object.defineProperty(navigator, "clipboard", {

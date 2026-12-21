@@ -13,11 +13,23 @@ type RequestOptions = { method?: Method; body?: unknown; signal?: AbortSignal };
 export const sessionExpired = "opsbunker:session-expired";
 export const analyticsChanged = "opsbunker:analytics-changed";
 
-export async function api<T = void>(
+async function request(
   path: `/api/${string}`,
   { method = "GET", body, signal }: RequestOptions = {},
-): Promise<T> {
-  const headers = new Headers({ Accept: "application/json" });
+  download?: "md" | "json",
+): Promise<Response> {
+  const headers = new Headers({
+    Accept:
+      download === "md"
+        ? "text/markdown, application/problem+json"
+        : "application/json",
+  });
+  if (download === "json") {
+    headers.set(
+      "X-OpsBunker-Theme",
+      document.documentElement.classList.contains("dark") ? "dark" : "light",
+    );
+  }
   if (body !== undefined) headers.set("Content-Type", "application/json");
   if (method !== "GET") {
     // Tokens are tied to the current identity. Never reuse one across sign-in or sign-out.
@@ -27,7 +39,7 @@ export async function api<T = void>(
     if (!csrf?.requestToken) throw new ApiError(502);
     headers.set("X-CSRF-TOKEN", csrf.requestToken);
   }
-  const timeout = AbortSignal.timeout(12000);
+  const timeout = AbortSignal.timeout(download ? 120000 : 12000);
   const response = await fetch(path, {
     method,
     headers,
@@ -66,8 +78,54 @@ export async function api<T = void>(
   ) {
     window.dispatchEvent(new Event(analyticsChanged));
   }
+  return response;
+}
+
+export async function api<T = void>(
+  path: `/api/${string}`,
+  options?: RequestOptions,
+): Promise<T> {
+  const response = await request(path, options);
   if (response.status === 204) return undefined as T;
   return response.json();
+}
+
+export async function downloadExport(
+  format: "json" | "md",
+  filters: URLSearchParams,
+  signal: AbortSignal,
+) {
+  const response = await request(
+    `/api/export?format=${format}${filters.size ? "&" + filters : ""}`,
+    { signal },
+    format,
+  );
+  const mime = format === "json" ? "application/json" : "text/markdown";
+  const name = response.headers
+    .get("Content-Disposition")
+    ?.match(/filename="?([a-zA-Z0-9.-]+)"?(?:;|$)/i)?.[1];
+  if (
+    response.headers.get("Content-Type")?.split(";")[0] !== mime ||
+    !name ||
+    !/^opsbunker-(?:private-(?:backup|filtered)|report)-\d{8}-\d{6}Z\.(?:json|md)$/.test(
+      name,
+    ) ||
+    !name.endsWith("." + format)
+  )
+    throw new ApiError(502);
+  const blob = await response.blob();
+  signal.throwIfAborted();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
 }
 
 export function errorMessage(error: unknown) {

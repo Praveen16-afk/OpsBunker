@@ -11,6 +11,7 @@ import {
   BookOpen,
   FolderKanban,
   FileText,
+  Settings,
   Paperclip,
   ChartNoAxesCombined,
   ChevronsUpDown,
@@ -49,6 +50,7 @@ export function Shell({
 }: Props) {
   const entries = useMatch("/entries/*");
   const reports = useMatch("/reports");
+  const settings = useMatch("/settings");
   const entryPath = entries?.params["*"];
   const managing = useMatch("/projects/*");
   const id = useMatch("/projects/:projectId")?.params.projectId?.toLowerCase();
@@ -78,7 +80,9 @@ export function Shell({
         <nav>
           <p>Workspace</p>
           <Link
-            className={managing || entries || reports ? "" : "current"}
+            className={
+              managing || entries || reports || settings ? "" : "current"
+            }
             to="/dashboard"
             title="Dashboard"
             onClick={() => nav(() => filter("recent"))}
@@ -126,6 +130,15 @@ export function Shell({
           >
             <FileText />
             Reports
+          </Link>
+          <Link
+            to="/settings"
+            className={settings ? "current" : ""}
+            title="Settings"
+            onClick={() => show(false)}
+          >
+            <Settings />
+            Settings
           </Link>
           {projects.some((p) => p.status !== "Archived") && (
             <p id="projects">Projects</p>
@@ -281,6 +294,8 @@ export function Shell({
             "Projects"
           ) : reports ? (
             "Reports"
+          ) : settings ? (
+            "Settings"
           ) : (
             "Dashboard"
           )}
