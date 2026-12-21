@@ -1,0 +1,103 @@
+main.login-page {
+  isolation: isolate;
+  position: relative;
+  min-height: 100dvh;
+  max-width: none;
+  place-items: center;
+  padding: 76px 20px;
+  overflow: hidden;
+}
+.contours {
+  position: absolute;
+  z-index: -1;
+  width: 100%;
+  height: min(90vh, 860px);
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 1;
+  opacity: 0.23;
+  mask-image: linear-gradient(
+    90deg,
+    black,
+    transparent 40%,
+    transparent 60%,
+    black
+  );
+}
+.login-inner {
+  width: min(100%, 400px);
+}
+.login-brand {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  margin-bottom: 28px;
+}
+.login-card {
+  padding: clamp(22px, 5vw, 32px);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 10px 45px #0000000a;
+}
+.dark .login-card {
+  box-shadow:
+    0 16px 48px #0003,
+    inset 0 1px #ffffff06;
+}
+.login-card h1 {
+  font-size: 25px;
+  letter-spacing: -0.04em;
+}
+.login-input {
+  position: relative;
+  margin-top: 9px;
+}
+.login-input > svg,
+.login-input button {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted-foreground);
+}
+.login-input > svg {
+  left: 13px;
+  width: 16px;
+  pointer-events: none;
+}
+.login-input input {
+  height: 43px;
+  background: var(--background);
+  padding-inline: 39px 12px;
+}
+.login-input input[name="password"] {
+  padding-right: 42px;
+}
+.login-input button {
+  right: 2px;
+  width: 39px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+}
+.login-input button:hover {
+  color: var(--foreground);
+}
+.login-card .primary {
+  height: 42px;
+  font-size: 14px;
+  font-weight: 550;
+}
+@media (max-width: 640px) {
+  .contours {
+    height: 75%;
+    width: 200%;
+    mask-image: linear-gradient(transparent, black, transparent);
+    opacity: 0.12;
+  }
+}

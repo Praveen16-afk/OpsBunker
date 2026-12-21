@@ -1,0 +1,262 @@
+# OpsBunker · Work entries, tags and projects
+
+The React client authenticates one owner through the .NET 10 API with ASP.NET Core Identity and PostgreSQL. Projects and work entries persist in PostgreSQL. The workspace starts with no sample projects, work entries or activity.
+
+## Projects
+
+Open [Projects](http://127.0.0.1:5174/projects) after signing in. Choose **New project**, enter a name and start date, choose a status and save. Reload to check persistence. Search by name, organization alias or description and filter by status. Select a row to open its details, or use its action menu to edit, archive or confirm deletion. Restore an archived project by editing its status. Project totals include saved entries. Choose View entries to open the project history. Archive preserves history and removes the project from quick entry. Use only permitted, non-confidential aliases and descriptions.
+
+All six operations require an authenticated owner. For writes fetch GET /api/auth/csrf while signed in and pass requestToken in X-CSRF-TOKEN. See [Scalar](http://127.0.0.1:5280/scalar/v1) for the schemas.
+
+| Method | Path | Success |
+| --- | --- | --- |
+| GET | /api/projects | 200 with items, page, pageSize, total. Optional archived=true or false. Defaults to all statuses, page 1, 25 per page, maximum 100. |
+| POST | /api/projects | 201 with the project and Location |
+| GET | /api/projects/{id} | 200 with the project |
+| PUT | /api/projects/{id} | 200 with replaced details |
+| PATCH | /api/projects/{id}/archive | 200 with the archived project. No body required. |
+| DELETE | /api/projects/{id} | 204 when unreferenced |
+
+POST and PUT require name (up to 120 characters), startDate (YYYY-MM-DD) and status (Planned, Active, OnHold, Completed or Archived). Optional fields are description (2000), organizationAlias (120) and endDate. Omitted optional fields clear on PUT. IDs, ownership and UTC timestamps are server-managed. Date ranges are inclusive. Expect ProblemDetails with 400 for invalid input or CSRF, 401 for anonymous requests, 404 for unknown or inaccessible IDs and 409 for duplicate trimmed case-insensitive names or blocked deletes.
+
+PostgreSQL rejects project deletion while it has work entries. The API returns 409. Archive the project to retain its history, or move or delete its entries first.
+
+## Work entries and technology tags
+
+Open [Work entries](http://127.0.0.1:5174/entries) to search saved work and combine an inclusive date range, project, technology, category, sensitivity and evidence availability. On a phone, expand **Filters**. Choose a date or duration order, remove individual chips or choose **Clear filters**. Changing a filter resets pagination. The list defaults to ten entries per page. Click a row to see the full entry, edit it or confirm deletion.
+
+Press **Ctrl+K** or **Cmd+K** anywhere in the workspace to search entries, projects and actions. Use the arrow keys and Enter to open a result, or Escape to close. The dialog displays up to six entries and links to the complete result list. List filters, including typed search terms, appear in the URL and can remain in browser history. Keep keywords non-confidential and avoid logging query strings.
+
+Use **Quick entry** on the dashboard or **New entry** on the list. The form starts with an available project, today in the owner's configured time zone, one hour and Private sensitivity. Adjust the project and duration as needed, add a title and description, then choose **Save entry** or press Ctrl/Cmd+Enter. Minutes range from 0 to 59 and the combined duration must be 1–1440 minutes. To add a technology, select a matching suggestion or type a new tag and press Enter. Expand an optional section to capture an outcome, impact, blockers, learnings or next steps.
+
+The dashboard reads saved entries for its recent work, activity and totals. Each distinct tag on a task counts once toward technology usage. The Evidence shortcut filters entries with an associated evidence reference. The reference table starts empty. Creating references and uploading files are unavailable.
+
+### API verification
+
+Use [Scalar](http://127.0.0.1:5280/scalar/v1) with the authenticated session and CSRF header described below. Keep work descriptions generic and permitted.
+
+| Method | Path | Success |
+| --- | --- | --- |
+| GET | /api/entries | 200, newest work date then descending ID |
+| POST | /api/entries | 201 with the entry and Location |
+| GET | /api/entries/{id} | 200 with the saved entry and tag names |
+| PUT | /api/entries/{id} | 200 after replacing writable fields and tags |
+| DELETE | /api/entries/{id} | 204. Removes links and preserves reusable tags |
+| GET | /api/projects/{id}/entries | 200 with one project's entries, including archived history |
+| GET | /api/tags | 200 with reusable tags ordered by normalized name |
+
+Lists return `{items, page, pageSize, total}` with the filtered count before paging. The API defaults to page 1 and size 25. Use pages 1–1,000,000 and sizes 1–100. Both entry lists combine the following restrictions.
+
+- `q` accepts up to 100 characters. All words must match across the title, description, outcome, impact, learnings or technology tags. PostgreSQL uses its simple full-text configuration with a stored GIN-indexed vector. C# and C++ have distinct searchable spellings. Use complete words.
+- `from` and `to` are inclusive work dates. Use `projectId` for a single project. On the project route the ID must agree with the path.
+- `tag` matches one normalized technology name. Use the named `category` and `sensitivity` values below. Omit `hasEvidence` for all entries or pass `true` or `false` to filter by reference presence.
+- `sort` accepts `newest` (default), `oldest`, `longest` and `shortest`. Duration ties use work date and every order ends with entry ID for stable paging.
+
+Try `GET /api/entries?q=date%20coverage&from=2026-03-01&to=2026-03-31&tag=C%23&category=Testing&sensitivity=Private&hasEvidence=false&sort=longest&page=1&pageSize=10`.
+
+Replace the project ID below with one of your own non-archived project IDs. The five required fields are projectId, workDate, title, description and minutesSpent.
+
+```json
+{
+  "projectId": "<project UUID>",
+  "workDate": "2026-03-02",
+  "title": "Review validation rules",
+  "description": "Verified date boundaries and updated tests.",
+  "minutesSpent": 45,
+  "category": "Testing",
+  "tags": ["C#", "PostgreSQL"]
+}
+```
+
+- Multiple entries may share a date. Use YYYY-MM-DD and 1–1440 whole minutes per entry. The server assigns ownership and UTC timestamps. Date filters reject reversed ranges.
+- Optional fields include outcome, impact, blockers, learnings, nextSteps, category, sensitivity and tags. Sensitivity defaults to Private. ShareableSanitized is a classification with the same access controls. PUT resets omitted optional fields and clears omitted tag links.
+- Category can be Development, BugFix, Testing, CodeReview, Research, Documentation, Meeting, Training, Deployment or Other.
+- Whitespace and case differences reuse the first saved tag spelling. New tags and the entry save together. Use `EntryLimits` in the API settings to tune validation and restart to apply. Database column sizes bound these settings.
+- Expect 400 for invalid input or missing CSRF, 401 for missing authentication, 404 for unknown or inaccessible projects and entries, and 409 for attempts to attach entries to archived projects or delete a linked project. Editing existing history on the same archived project is allowed.
+
+## This Windows checkout
+
+Use PowerShell 7 at the repository root. No PowerShell script files are required. This checkout already has a migrated native PostgreSQL 18 cluster at 127.0.0.1 port 55434. Vite uses port 5174 and proxies to 5280. The Scalar walkthrough uses 5281. Leave other applications and database stores alone.
+
+Check the server after reboot. Only run the start command when this cluster is stopped and 55434 is free.
+
+```powershell
+$folder = Join-Path $env:LOCALAPPDATA 'OpsBunker/dev18'
+pg_ctl -D "$folder/data" status
+# Only if stopped and the port is free
+pg_ctl -D "$folder/data" -l "$folder/server.log" -w start
+```
+
+### Verify the native cluster
+
+Use a fresh terminal for maintenance. Run this check before backups and reviewed migrations. Stop on any error. It verifies the database, administrator, cluster name, directory, port and restricted application role.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$folder = Join-Path $env:LOCALAPPDATA 'OpsBunker/dev18'
+$settings = Get-Content -LiteralPath "server/OpsBunker.API/appsettings.json" -Raw | ConvertFrom-Json
+$protected = ConvertTo-SecureString -String $settings.NativePostgres.AdminPasswordDpapi
+$env:PGPASSWORD = [Net.NetworkCredential]::new('', $protected).Password
+try {
+    $target = @('-X','-w','-h','127.0.0.1','-p','55434','-U','opsbunker_admin','-d','opsbunker_db','-v','ON_ERROR_STOP=1','-At')
+    $identity = psql @target -c "SELECT current_database(),current_user,current_setting('cluster_name'),inet_server_port(),current_setting('data_directory'),rolsuper FROM pg_roles WHERE rolname='opsbunker_app'"
+    if ($LASTEXITCODE -ne 0 -or $identity.Replace('\','/') -ne "opsbunker_db|opsbunker_admin|opsbunker_db|55434|$($folder.Replace('\','/'))/data|f") { throw 'Unexpected database identity.' }
+    Write-Output 'Verified the private OpsBunker development cluster and restricted app role.'
+} finally {
+    Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+}
+```
+
+## Create your owner once
+
+Use a private, interactive terminal. Do not pipe credentials, put them in arguments or use a recorded terminal. Use a unique development-only passphrase.
+
+```powershell
+dotnet run --project server/OpsBunker.API -c Release --no-build -- owner init
+```
+
+Enter the email, then the passphrase twice, pressing Enter after each. All three inputs are hidden. Development and Production accept 6–128 characters without character-class requirements. Whitespace-only passwords are rejected. Use a long unique passphrase. Six characters falls below the [NIST single-factor minimum](https://pages.nist.gov/800-63-4/sp800-63b.html). Existing passwords are unchanged. Escape cancels. The command does not start HTTP. It checks for an existing account before prompting. A database check constraint and unique index enforce the one-owner limit even during concurrent creation. A second run must fail. There is no registration or password-reset endpoint.
+
+## Configuration
+
+Use **server/OpsBunker.API/appsettings.json** for all local settings. There is no separate private settings file. This checkout is in OneDrive. Windows DPAPI protects the database passwords for the current Windows account. Treat the entire file as sensitive, keep it out of commits and avoid screenshots.
+
+| Setting | Purpose |
+| --- | --- |
+| `ConnectionStrings.OpsBunker` | Native application connection with visible host, database, user and port. The password starts with `dpapi:`. |
+| `NativePostgres.AdminPasswordDpapi` | Windows-encrypted administrator credential for local maintenance only. |
+| `Compose.OPSBUNKER_PASSWORD` and `Compose.APP_PASSWORD` | Separate encrypted credentials for the optional Compose setup. |
+| `EntryLimits`, `Identity`, `Logging` | Validation limits, password and lockout rules, logging levels. |
+
+The local file is Git-ignored. Build and publish output use the credential-free `appsettings.example.json` as appsettings.json. Run the API from the project directory or with `dotnet run --project server/OpsBunker.API` to load the local settings. Owner passwords remain Identity hashes. Cookies, CSRF tokens, Data Protection keys and disposable test passwords are managed at runtime.
+
+Environment overrides such as `ConnectionStrings__OpsBunker` take priority. Production must supply its own connection through the host secret store. A Windows-protected local connection works only in Development on the original account. To switch to User Secrets later, run `dotnet user-secrets init --project server/OpsBunker.API`, set `ConnectionStrings:OpsBunker` securely, remove that key from the local file and verify health after restarting.
+
+## Run the API and test with Scalar
+
+```powershell
+dotnet run --project server/OpsBunker.API -c Release --no-build -- --urls http://127.0.0.1:5281
+```
+
+Use a fresh private browser window at [Scalar](http://127.0.0.1:5281/scalar/v1). Select the operation, open Test Request and send it directly to the same origin. Keep this tab throughout. Use the browser client, no external proxy, syncing, shared collections or saved credentials. The JSON editor can display the password in plain text. Close the private window when done.
+
+1. Send GET /api/auth/me. Expect 401 without a redirect.
+2. Send GET /api/auth/csrf. Copy just the requestToken value. The browser keeps the separate HttpOnly cookie.
+3. Send POST /api/auth/login. Set the required X-CSRF-TOKEN header to that value. Choose application/json and replace both placeholders locally.
+
+```json
+{
+  "email": "<your owner email>",
+  "password": "<your development passphrase>"
+}
+```
+
+4. Expect 200 with id and email. GET /api/auth/me must return the same values. The browser handles the session cookie automatically.
+5. Send GET /api/auth/csrf **again** after signing in. The previous token belongs to the anonymous identity.
+6. Send POST /api/auth/logout with the new X-CSRF-TOKEN and no body. Expect 204. Logout rotates the security stamp and invalidates all owner sessions. GET /api/auth/me must return 401. Fetch a fresh token before signing in again.
+
+Missing or invalid CSRF gives 400. Failed, unknown and locked sign-ins give the same 401 message. Policy denial gives 403. Login allows 10 requests per IP per minute. Other auth routes share a 120-per-minute IP limit. Excess requests return 429. Five failed passwords lock the owner for 15 minutes. The nonpersistent HttpOnly SameSite=Lax session has a sliding 30-minute idle timeout. Use HTTPS in production with protected persistent Data Protection keys, Secure host-only cookies and private database configuration. Development Scalar and [OpenAPI](http://127.0.0.1:5281/openapi/v1.json) are disabled outside Development. Do not deploy this local configuration.
+
+## Rebuild and run tests
+
+Use .NET 10 SDK and PostgreSQL 18 command-line tools on PATH. Use Release to avoid the already running Debug process.
+
+```powershell
+dotnet tool restore
+dotnet restore server --locked-mode
+dotnet build server -c Release --no-restore
+dotnet test server -c Release --no-build
+```
+
+xUnit starts its own short-lived PostgreSQL cluster on 127.0.0.1 port 55435 and verifies the target before creating any tables. The tests use a random restricted password and one disposable schema per case. The fixture shuts down and removes only its own temporary cluster. If the port is occupied, leave the listener alone. The suite applies generated EF migration scripts to its isolated schemas and checks the tag backfill against the previous schema.
+
+## Fresh native development setup only
+
+Skip this entire section on the existing machine. For a new Windows installation use PostgreSQL 18 tools, an unused port 55434, an empty user-only folder under `%LOCALAPPDATA%\OpsBunker` and two unique generated passwords. Keep them in a private password manager during setup.
+
+1. Create user-only subfolders `dev18` and `Development`. Set `$folder = Join-Path $env:LOCALAPPDATA 'OpsBunker/dev18'`. Run `initdb -D "$folder/data" -U opsbunker_admin -W -A scram-sha-256 --locale=C -E UTF8` and enter the admin password at the prompt.
+2. Set `listen_addresses = '127.0.0.1'`, `port = 55434`, `cluster_name = 'opsbunker_db'`, `shared_buffers = '32MB'` and `log_min_error_statement = 'panic'` on separate lines in the new cluster's postgresql.conf. Start it as described above.
+3. Connect with `psql -X -h 127.0.0.1 -p 55434 -U opsbunker_admin -d postgres -W`. Verify the cluster directory and port before running the following commands. Use a 64-character random hex password for the application role. Enter it at the application role prompt.
+
+```sql
+CREATE DATABASE opsbunker_db;
+CREATE ROLE opsbunker_app LOGIN;
+\password opsbunker_app
+REVOKE CONNECT ON DATABASE opsbunker_db FROM PUBLIC;
+GRANT CONNECT ON DATABASE opsbunker_db TO opsbunker_app;
+```
+
+4. Create the local JSON from the safe template once. Use the same two passwords and do not echo their values.
+
+```powershell
+$admin = Read-Host 'Admin password' -AsSecureString
+$appPassword = Read-Host 'Application password' -AsSecureString
+try {
+    $config = Get-Content -Raw server/OpsBunker.API/appsettings.example.json | ConvertFrom-Json -AsHashtable
+    $app = ConvertFrom-SecureString $appPassword
+    $config.ConnectionStrings = @{OpsBunker="Host=127.0.0.1;Port=55434;Database=opsbunker_db;Username=opsbunker_app;Password=dpapi:$app;Timeout=5"}
+    $config.NativePostgres = @{AdminPasswordDpapi=(ConvertFrom-SecureString $admin)}
+    $config | ConvertTo-Json -Depth 8 | Out-File -LiteralPath "server/OpsBunker.API/appsettings.json" -Encoding utf8NoBOM -NoClobber
+} finally {
+    Remove-Variable config,app,admin,appPassword -ErrorAction SilentlyContinue
+}
+```
+
+### Reviewed native migrations
+
+Build Release first. Review the generated migration and SQL. Back up an existing database before any migration. Run the **Verify the native cluster** block in the same dedicated terminal immediately before continuing. Never grant admin privileges to the runtime role.
+
+```powershell
+try {
+    $env:PGPASSWORD = [Net.NetworkCredential]::new('', $protected).Password
+    $env:ConnectionStrings__OpsBunker = "Host=127.0.0.1;Port=55434;Database=opsbunker_db;Username=opsbunker_admin;Password=$env:PGPASSWORD"
+    dotnet ef database update -p server/OpsBunker.API -c OpsBunkerDbContext --configuration Release --no-build
+    if ($LASTEXITCODE -ne 0) { throw 'Migration failed.' }
+    @'
+GRANT SELECT ON "AspNetUsers", "AspNetUserClaims", "AspNetUserRoles", "AspNetRoles", "AspNetRoleClaims", "AspNetUserLogins", "AspNetUserTokens" TO opsbunker_app;
+GRANT INSERT, UPDATE ON "AspNetUsers" TO opsbunker_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "Projects", "WorkEntries" TO opsbunker_app;
+GRANT SELECT, INSERT ON "Tags" TO opsbunker_app;
+GRANT SELECT, INSERT, DELETE ON "WorkEntryTags" TO opsbunker_app;
+GRANT SELECT ON "EvidenceReferences" TO opsbunker_app;
+SELECT "MigrationId" FROM "__EFMigrationsHistory";
+'@ | psql @target
+    if ($LASTEXITCODE -ne 0) { throw 'Check permissions.' }
+} finally {
+    Remove-Item Env:PGPASSWORD,Env:ConnectionStrings__OpsBunker -ErrorAction SilentlyContinue
+}
+```
+
+## Native database backup
+
+In the same dedicated PowerShell session after verifying the native cluster, keep backups on encrypted private storage. Only use the following for the native OpsBunker cluster.
+
+```powershell
+$folder = Join-Path $env:LOCALAPPDATA 'OpsBunker/dev18'
+$archive = Join-Path $folder "$(Get-Date -Format yyyyMMdd-HHmmss).dump"
+try {
+    $env:PGPASSWORD = [Net.NetworkCredential]::new('', $protected).Password
+    pg_dump -h 127.0.0.1 -p 55434 -U opsbunker_admin -Fc -f $archive opsbunker_db
+} finally {
+    Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+}
+```
+
+Check the archive with pg_restore --list. Restore only into a separately verified empty recovery database with pg_restore --exit-on-error --single-transaction --no-owner --no-acl and explicit host, port, user and database. Compare schema and counts before use. This database dump contains sensitive Identity data. It is not an application export.
+
+## Frontend and Compose
+
+If both services are already running, open [Sign in](http://127.0.0.1:5174/login). Otherwise, after initializing the owner, start the API on its default port with `dotnet run --project server/OpsBunker.API -c Release --no-build`. From client in a second terminal, run `npm.cmd ci` once and `npm.cmd run dev`. Leave unrelated listeners alone.
+
+The client sends relative /api requests via Vite. It checks /api/auth/me before showing the dashboard. Sign in, reload to verify the session, then use Profile menu → Sign out. Opening /dashboard again should redirect to /login. Theme choice persists across sessions. Sign-out revokes all sessions for this owner.
+
+To include the Chrome browser test, install the client dependencies and Google Chrome, then run from the repository root after a Release build.
+
+```powershell
+$env:OPSBUNKER_PLAYWRIGHT = '1'
+try { dotnet test server -c Release --no-build } finally { Remove-Item Env:OPSBUNKER_PLAYWRIGHT }
+```
+
+The browser test uses a disposable test account, loopback Kestrel and a separate Vite process on port 5197. The design-only preview.mjs script uses a synthetic profile for screenshots.
+
+The Compose definition remains a separate local option on 5434. Its two input variables match the keys under `Compose` in the local appsettings.json. For later use on Windows, strip each `dpapi:` prefix, decrypt with `ConvertTo-SecureString` and supply the values only in that process environment. Clear both variables when done. A fresh optional Compose setup needs distinct generated credentials. Neither value is needed for the native installation. Its network creation stalled on this machine. Do not switch the active development connection to it or mix the two database stores. The Docker initialization script alone does not provision the migrated Identity schema. Follow AGENTS.md before any Docker work. Never tear down, prune, restart Docker Desktop or alter unrelated resources.

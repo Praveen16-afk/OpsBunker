@@ -1,0 +1,21 @@
+name: opsbunker
+services:
+  postgres:
+    image: postgres:17-alpine
+    mem_limit: 384m
+    environment:
+      POSTGRES_DB: opsbunker_db
+      APP_PASSWORD: ${APP_PASSWORD:?Initialize local secrets first}
+      POSTGRES_PASSWORD: ${OPSBUNKER_PASSWORD:?Initialize local secrets first}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/01-role.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-d", "opsbunker_db", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+volumes:
+  pgdata:

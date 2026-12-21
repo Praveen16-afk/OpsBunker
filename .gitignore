@@ -1,0 +1,64 @@
+**/bin/
+**/obj/
+TestResults/
+.vs/
+*.user
+node_modules/
+dist/
+.env*
+!.env.example
+*.log
+*.dump
+secrets.json
+
+# Documentation (ignore all Markdown except README.md)
+*.md
+!README.md
+!readme.md
+
+# AI agent configurations
+.agent/
+.agents/
+.claude/
+.cursor/
+.antigravity/
+.codex/
+
+# .NET build artifacts
+**/bin/
+**/obj/
+**/TestResults/
+.vs/
+*.user
+*.suo
+
+# React / Frontend
+**/node_modules/
+**/dist/
+**/coverage/
+**/.vite/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+**/appsettings.Local.json
+**/appsettings.Development.local.json
+**/postgres.env
+**/admin.xml
+**/secrets.json
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+
+# Local storage and database files
+**/storage/
+*.db
+*.sqlite
+*.sqlite3
