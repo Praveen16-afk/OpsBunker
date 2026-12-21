@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="OpsBunker.API/OpsBunker.API.csproj" />
+  <Project Path="OpsBunker.Tests/OpsBunker.Tests.csproj" />
+</Solution>

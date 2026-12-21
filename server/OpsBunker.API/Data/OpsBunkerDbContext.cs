@@ -1,0 +1,34 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using OpsBunker.API.Features.Auth;
+using OpsBunker.API.Features.Projects;
+using OpsBunker.API.Features.Entries;
+using OpsBunker.API.Features.Tags;
+
+namespace OpsBunker.API.Data;
+
+public sealed class OpsBunkerDbContext(DbContextOptions<OpsBunkerDbContext> options)
+    : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>(options)
+{
+    public DbSet<Project> Projects => Set<Project>();
+    public DbSet<WorkEntry> WorkEntries => Set<WorkEntry>();
+    public DbSet<Tag> Tags => Set<Tag>();
+    public DbSet<WorkEntryTag> WorkEntryTags => Set<WorkEntryTag>();
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        base.OnModelCreating(model);
+        model.ApplyConfiguration(new ProjectConfiguration());
+        model.ApplyConfiguration(new WorkEntryConfiguration());
+        model.ApplyConfiguration(new TagConfiguration());
+        model.ApplyConfiguration(new WorkEntryTagConfiguration());
+        var user = model.Entity<ApplicationUser>();
+        user.ToTable("AspNetUsers", table =>
+            table.HasCheckConstraint("CK_OwnerSlot", "\"OwnerSlot\" = 1"));
+        user.HasIndex(u => u.OwnerSlot).IsUnique();
+        user.Property(u => u.Email).IsRequired();
+        user.Property(u => u.NormalizedEmail).IsRequired();
+        user.HasIndex(u => u.NormalizedEmail).IsUnique();
+    }
+}
