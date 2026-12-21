@@ -15,7 +15,8 @@ public sealed class EntriesController(EntryService entries) : ControllerBase
 {
     private Guid Owner => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
-    [HttpGet, EndpointSummary("List your entries newest first by inclusive dates, project and technology tag")]
+    [HttpGet, EndpointSummary("Search your work entries and combine filters")]
+    [EndpointDescription("q matches all words across title, description, outcome, impact, learnings and tags. Dates are inclusive. Use tag for one exact technology, category and sensitivity for named values and hasEvidence for reference availability. Sort by newest (default), oldest, longest or shortest. Page size is 1–100.")]
     [ProducesResponseType<EntryPage>(200)]
     public async Task<ActionResult<EntryPage>> List([FromQuery] EntryQuery query, CancellationToken ct) =>
         await entries.ListAsync(Owner, query, ct) is { } page ? Ok(page) : NotFound();

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using OpsBunker.API.Features.Auth;
 using OpsBunker.API.Features.Projects;
 using OpsBunker.API.Features.Entries;
+using OpsBunker.API.Features.Evidence;
 using OpsBunker.API.Features.Tags;
 
 namespace OpsBunker.API.Data;
@@ -15,6 +16,7 @@ public sealed class OpsBunkerDbContext(DbContextOptions<OpsBunkerDbContext> opti
     public DbSet<WorkEntry> WorkEntries => Set<WorkEntry>();
     public DbSet<Tag> Tags => Set<Tag>();
     public DbSet<WorkEntryTag> WorkEntryTags => Set<WorkEntryTag>();
+    public DbSet<EvidenceReference> EvidenceReferences => Set<EvidenceReference>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -23,6 +25,7 @@ public sealed class OpsBunkerDbContext(DbContextOptions<OpsBunkerDbContext> opti
         model.ApplyConfiguration(new WorkEntryConfiguration());
         model.ApplyConfiguration(new TagConfiguration());
         model.ApplyConfiguration(new WorkEntryTagConfiguration());
+        model.ApplyConfiguration(new EvidenceReferenceConfiguration());
         var user = model.Entity<ApplicationUser>();
         user.ToTable("AspNetUsers", table =>
             table.HasCheckConstraint("CK_OwnerSlot", "\"OwnerSlot\" = 1"));

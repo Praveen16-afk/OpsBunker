@@ -80,3 +80,13 @@ export function useRead<T>(
     retry: () => setAttempt((n) => n + 1),
   };
 }
+
+export function useSearchPending(value: string) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    if (value === settled) return;
+    const timer = window.setTimeout(() => setSettled(value), 300);
+    return () => window.clearTimeout(timer);
+  }, [value, settled]);
+  return value !== settled;
+}

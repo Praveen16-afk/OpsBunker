@@ -44,7 +44,6 @@ secrets.json
 !.env.example
 **/appsettings.Local.json
 **/appsettings.Development.local.json
-/server/OpsBunker.API/appsettings.json
 **/postgres.env
 **/admin.xml
 **/secrets.json

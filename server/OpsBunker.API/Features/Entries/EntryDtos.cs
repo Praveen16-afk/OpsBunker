@@ -75,10 +75,16 @@ public class PageQuery
 
 public sealed class EntryQuery : PageQuery, IValidatableObject
 {
+    [MaxLength(100)] public string? Q { get; init; }
     public DateOnly? From { get; init; }
     public DateOnly? To { get; init; }
     public Guid? ProjectId { get; set; }
     [MaxLength(EntryLimits.MaxTagName)] public string? Tag { get; init; }
+    public string? Category { get; init; }
+    public string? Sensitivity { get; init; }
+    public bool? HasEvidence { get; init; }
+    [Required, AllowedValues("newest", "oldest", "longest", "shortest")]
+    public string Sort { get; init; } = "newest";
 
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
@@ -87,6 +93,11 @@ public sealed class EntryQuery : PageQuery, IValidatableObject
             yield return new("Use a valid inclusive date range.", [nameof(From), nameof(To)]);
         if (ProjectId == Guid.Empty) yield return new("Choose a project.", [nameof(ProjectId)]);
         if (Tag?.Contains('\0') == true) yield return new("Invalid tag.", [nameof(Tag)]);
+        if (Q?.Contains('\0') == true) yield return new("Invalid search query.", [nameof(Q)]);
+        if (Category is not null && !Enum.GetNames<EntryCategory>().Contains(Category, StringComparer.OrdinalIgnoreCase))
+            yield return new("Choose a supported category.", [nameof(Category)]);
+        if (Sensitivity is not null && !Enum.GetNames<EntrySensitivity>().Contains(Sensitivity, StringComparer.OrdinalIgnoreCase))
+            yield return new("Choose a supported sensitivity.", [nameof(Sensitivity)]);
     }
 }
 

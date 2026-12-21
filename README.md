@@ -23,11 +23,13 @@ PostgreSQL rejects project deletion while it has work entries. The API returns 4
 
 ## Work entries and technology tags
 
-Open [Work entries](http://127.0.0.1:5174/entries) to browse saved work, filter by project or inclusive dates and move through ten entries per page. Click a row to see the full entry, edit it or confirm deletion. Project and date filters stay in the address bar. Entry text stays out of URLs and browser storage.
+Open [Work entries](http://127.0.0.1:5174/entries) to search saved work and combine an inclusive date range, project, technology, category, sensitivity and evidence availability. On a phone, expand **Filters**. Choose a date or duration order, remove individual chips or choose **Clear filters**. Changing a filter resets pagination. The list defaults to ten entries per page. Click a row to see the full entry, edit it or confirm deletion.
+
+Press **Ctrl+K** or **Cmd+K** anywhere in the workspace to search entries, projects and actions. Use the arrow keys and Enter to open a result, or Escape to close. The dialog displays up to six entries and links to the complete result list. List filters, including typed search terms, appear in the URL and can remain in browser history. Keep keywords non-confidential and avoid logging query strings.
 
 Use **Quick entry** on the dashboard or **New entry** on the list. The form starts with an available project, today in the owner's configured time zone, one hour and Private sensitivity. Adjust the project and duration as needed, add a title and description, then choose **Save entry** or press Ctrl/Cmd+Enter. Minutes range from 0 to 59 and the combined duration must be 1–1440 minutes. To add a technology, select a matching suggestion or type a new tag and press Enter. Expand an optional section to capture an outcome, impact, blockers, learnings or next steps.
 
-The dashboard reads saved entries for its recent work, activity and totals. Each distinct tag on a task counts once toward technology usage. Evidence tracking is still unavailable.
+The dashboard reads saved entries for its recent work, activity and totals. Each distinct tag on a task counts once toward technology usage. The Evidence shortcut filters entries with an associated evidence reference. The reference table starts empty. Creating references and uploading files are unavailable.
 
 ### API verification
 
@@ -43,7 +45,14 @@ Use [Scalar](http://127.0.0.1:5280/scalar/v1) with the authenticated session and
 | GET | /api/projects/{id}/entries | 200 with one project's entries, including archived history |
 | GET | /api/tags | 200 with reusable tags ordered by normalized name |
 
-Lists return `{items, page, pageSize, total}`. Use `page=1&pageSize=25` by default, up to 100 per page. Both entry lists accept inclusive `from` and `to` dates and an exact normalized `tag`. The general list also accepts `projectId`. For example, try `/api/entries?from=2026-03-01&to=2026-03-31&tag=C%23`.
+Lists return `{items, page, pageSize, total}` with the filtered count before paging. The API defaults to page 1 and size 25. Use pages 1–1,000,000 and sizes 1–100. Both entry lists combine the following restrictions.
+
+- `q` accepts up to 100 characters. All words must match across the title, description, outcome, impact, learnings or technology tags. PostgreSQL uses its simple full-text configuration with a stored GIN-indexed vector. C# and C++ have distinct searchable spellings. Use complete words.
+- `from` and `to` are inclusive work dates. Use `projectId` for a single project. On the project route the ID must agree with the path.
+- `tag` matches one normalized technology name. Use the named `category` and `sensitivity` values below. Omit `hasEvidence` for all entries or pass `true` or `false` to filter by reference presence.
+- `sort` accepts `newest` (default), `oldest`, `longest` and `shortest`. Duration ties use work date and every order ends with entry ID for stable paging.
+
+Try `GET /api/entries?q=date%20coverage&from=2026-03-01&to=2026-03-31&tag=C%23&category=Testing&sensitivity=Private&hasEvidence=false&sort=longest&page=1&pageSize=10`.
 
 Replace the project ID below with one of your own non-archived project IDs. The five required fields are projectId, workDate, title, description and minutesSpent.
 
@@ -159,7 +168,7 @@ dotnet build server -c Release --no-restore
 dotnet test server -c Release --no-build
 ```
 
-xUnit starts its own short-lived PostgreSQL cluster on 127.0.0.1 port 55435 and verifies the target before creating any tables. The tests use a random restricted password and one disposable schema per case. The fixture shuts down and removes only its own temporary cluster. If the port is occupied, leave the listener alone. An explicit `OPSBUNKER_TEST_CONNECTION` must pass the same database, user, host, port and cluster checks. The tests use the EF model without applying migrations.
+xUnit starts its own short-lived PostgreSQL cluster on 127.0.0.1 port 55435 and verifies the target before creating any tables. The tests use a random restricted password and one disposable schema per case. The fixture shuts down and removes only its own temporary cluster. If the port is occupied, leave the listener alone. The suite applies generated EF migration scripts to its isolated schemas and checks the tag backfill against the previous schema.
 
 ## Fresh native development setup only
 
@@ -209,6 +218,7 @@ GRANT INSERT, UPDATE ON "AspNetUsers" TO opsbunker_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "Projects", "WorkEntries" TO opsbunker_app;
 GRANT SELECT, INSERT ON "Tags" TO opsbunker_app;
 GRANT SELECT, INSERT, DELETE ON "WorkEntryTags" TO opsbunker_app;
+GRANT SELECT ON "EvidenceReferences" TO opsbunker_app;
 SELECT "MigrationId" FROM "__EFMigrationsHistory";
 '@ | psql @target
     if ($LASTEXITCODE -ne 0) { throw 'Check permissions.' }

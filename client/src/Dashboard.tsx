@@ -1,16 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useAuth } from "./auth/AuthContext";
-import { Plus, CalendarDays, BookOpen, FolderKanban } from "lucide-react";
-import { toast } from "sonner";
-import {
-  Command,
-  CommandDialog,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandEmpty,
-} from "@/components/ui/command";
+import { Plus, CalendarDays } from "lucide-react";
+import { WorkspaceSearch } from "./WorkspaceSearch";
 import { Button } from "@/components/ui/button";
 import { Shell } from "./Shell";
 import {
@@ -61,7 +52,7 @@ export default function Dashboard({
   const entryRoute = useMatch("/entries/*");
   const listing = useMatch("/entries");
   const history = useRead(
-    !entryRoute || search ? "/api/entries" : null,
+    !entryRoute ? "/api/entries" : null,
     revision,
     loadEntries,
   );
@@ -89,7 +80,7 @@ export default function Dashboard({
   }, [sheet, editor]);
   function dashboard(section: string) {
     if (section === "evidence") {
-      toast.info("Evidence tracking is not available yet.");
+      navigate("/entries?hasEvidence=true");
       return;
     }
     if (managing || entryRoute) navigate("/dashboard");
@@ -207,65 +198,14 @@ export default function Dashboard({
           }}
         />
       )}
-      <CommandDialog
-        open={search}
-        onOpenChange={setSearch}
-        title="Search workspace"
-        className="max-h-[75dvh]"
-      >
-        <Command>
-          <CommandInput placeholder="Search entries, projects or actions…" />
-          <CommandList>
-            <CommandEmpty>No results found.</CommandEmpty>
-            <CommandGroup heading="Actions">
-              <CommandItem
-                onSelect={() => {
-                  setSearch(false);
-                  quick();
-                }}
-              >
-                <Plus />
-                {canLog ? "Quick entry" : "New project"}
-              </CommandItem>
-            </CommandGroup>
-            <CommandGroup heading="Projects">
-              {projects.map(({ name, id }) => (
-                <CommandItem
-                  key={id}
-                  onSelect={() => {
-                    setSearch(false);
-                    navigate("/projects/" + id);
-                  }}
-                >
-                  <FolderKanban />
-                  {name}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            <CommandGroup heading="Entries">
-              {history.loading && (
-                <p className="px-3 py-2 text-xs">Loading entries…</p>
-              )}
-              {history.error && (
-                <p className="px-3 py-2 text-xs">{history.error}</p>
-              )}
-              {entries.map((e) => (
-                <CommandItem
-                  value={e.title + " " + e.tags.join(" ") + " " + e.id}
-                  key={e.id}
-                  onSelect={() => {
-                    setSearch(false);
-                    navigate("/entries/" + e.id);
-                  }}
-                >
-                  <BookOpen />
-                  {e.title}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </CommandDialog>
+      {search && (
+        <WorkspaceSearch
+          projects={projects}
+          close={() => setSearch(false)}
+          canLog={canLog}
+          quick={quick}
+        />
+      )}
     </Shell>
   );
 }

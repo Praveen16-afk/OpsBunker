@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using NpgsqlTypes;
 using OpsBunker.API.Data;
 
 #nullable disable
@@ -284,12 +285,24 @@ namespace OpsBunker.API.Data.Migrations
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uuid");
 
+                    b.Property<NpgsqlTsVector>("SearchVector")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("tsvector")
+                        .HasComputedColumnSql("to_tsvector('simple'::regconfig, replace(replace(\n  \"Title\" || ' ' || \"Description\" || ' ' || coalesce(\"Outcome\",'') || ' ' ||\n  coalesce(\"Impact\",'') || ' ' || coalesce(\"Learnings\",'') || ' ' || \"TagSearchText\",\n  '++','plusplus'),'#','sharp'))", true);
+
                     b.Property<string>("Sensitivity")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasDefaultValue("Private");
+
+                    b.Property<string>("TagSearchText")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -308,10 +321,18 @@ namespace OpsBunker.API.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("SearchVector");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SearchVector"), "GIN");
+
                     b.HasIndex("UserId", "Sensitivity");
 
                     b.HasIndex("UserId", "WorkDate", "Id")
                         .IsDescending(false, true, true);
+
+                    b.HasIndex("UserId", "Category", "WorkDate", "Id");
+
+                    b.HasIndex("UserId", "MinutesSpent", "WorkDate", "Id");
 
                     b.HasIndex("UserId", "ProjectId", "WorkDate", "Id")
                         .IsDescending(false, false, true, true);
@@ -328,6 +349,50 @@ namespace OpsBunker.API.Data.Migrations
 
                             t.HasCheckConstraint("CK_WorkEntries_Text", "btrim(\"Title\") <> '' AND btrim(\"Description\") <> ''");
                         });
+                });
+
+            modelBuilder.Entity("OpsBunker.API.Features.Evidence.EvidenceReference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("ExternalReference")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Url")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("WorkEntryId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "WorkEntryId");
+
+                    b.ToTable("EvidenceReferences");
                 });
 
             modelBuilder.Entity("OpsBunker.API.Features.Projects.Project", b =>
@@ -506,6 +571,16 @@ namespace OpsBunker.API.Data.Migrations
                         .HasForeignKey("UserId", "ProjectId")
                         .HasPrincipalKey("UserId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OpsBunker.API.Features.Evidence.EvidenceReference", b =>
+                {
+                    b.HasOne("OpsBunker.API.Features.Entries.WorkEntry", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "WorkEntryId")
+                        .HasPrincipalKey("UserId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

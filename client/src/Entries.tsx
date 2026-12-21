@@ -20,8 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { EntryFilters, filterNames } from "./EntryFilters";
 import {
   Dialog,
   DialogContent,
@@ -40,7 +39,7 @@ import {
   type Entry,
   type NoteKey,
 } from "./data";
-import { entryError, useRead, type Page } from "./entryApi";
+import { entryError, useRead, useSearchPending, type Page } from "./entryApi";
 import { EntryForm } from "./EntryForm";
 import { projectColor, type Project } from "./projects";
 
@@ -208,8 +207,11 @@ export function EntryList({ projects, createProject, revision }: Props) {
     Number.isInteger(current) && current > 0 && current <= 1000000
       ? current
       : 1;
-  const pageSize = 10;
-  const filtered = !!(project || from || to);
+  const size = Number(params.get("pageSize"));
+  const pageSize =
+    Number.isInteger(size) && size >= 1 && size <= 100 ? size : 10;
+  const pending = useSearchPending(params.get("q") ?? "");
+  const filtered = filterNames.some((key) => !!params.get(key));
   const canLog = projects.some((p) => p.status !== "Archived");
   const invalid =
     (from && !validDate(from)) ||
@@ -223,13 +225,12 @@ export function EntryList({ projects, createProject, revision }: Props) {
     page: String(page),
     pageSize: String(pageSize),
   });
-  if (from) query.set("from", from);
-  if (to) query.set("to", to);
-  const path: `/api/${string}` = project
-    ? `/api/projects/${project}/entries`
-    : "/api/entries";
+  for (const key of [...filterNames, "sort"]) {
+    const value = params.get(key)?.trim();
+    if (value) query.set(key, value);
+  }
   const { data, loading, error, retry } = useRead<Page<Entry>>(
-    invalid ? null : `${path}?${query}`,
+    invalid || pending ? null : `/api/entries?${query}`,
     revision,
   );
   function update(name: string, value: string) {
@@ -261,57 +262,18 @@ export function EntryList({ projects, createProject, revision }: Props) {
           {canLog ? "New entry" : "New project"}
         </Button>
       </div>
-      <div className="entry-filters">
-        <Label>
-          Project
-          <select
-            aria-label="Filter by project"
-            value={project}
-            onChange={(e) => update("projectId", e.target.value)}
-          >
-            <option value="">All projects</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </Label>
-        <Label>
-          From
-          <Input
-            type="date"
-            value={from}
-            min="0001-01-02"
-            max="9999-12-30"
-            onChange={(e) => update("from", e.target.value)}
-          />
-        </Label>
-        <Label>
-          To
-          <Input
-            type="date"
-            value={to}
-            min="0001-01-02"
-            max="9999-12-30"
-            onChange={(e) => update("to", e.target.value)}
-          />
-        </Label>
-        {filtered && (
-          <Button
-            variant="ghost"
-            className="w-fit text-muted-foreground"
-            onClick={() => setParams({}, { replace: true })}
-          >
-            Clear filters
-          </Button>
-        )}
-      </div>
+      <EntryFilters
+        projects={projects}
+        params={params}
+        revision={revision}
+        update={update}
+        clear={() => setParams({}, { replace: true })}
+      />
       {invalid ? (
         <p role="alert" className="text-sm text-red-700 dark:text-red-400">
           {invalid}
         </p>
-      ) : loading ? (
+      ) : loading || pending ? (
         <EntryLoading />
       ) : error ? (
         <EntryError error={error} retry={retry} />
@@ -340,7 +302,7 @@ export function EntryList({ projects, createProject, revision }: Props) {
                 ) : (
                   <p className="text-muted-foreground">
                     {filtered
-                      ? "Change the date range or project to see more work."
+                      ? "Try different keywords or remove a filter."
                       : canLog
                         ? "Log your first task to start tracking your time."
                         : "Create a project to start logging work."}

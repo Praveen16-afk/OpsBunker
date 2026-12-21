@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using NpgsqlTypes;
 using OpsBunker.API.Features.Auth;
 using OpsBunker.API.Features.Projects;
 using OpsBunker.API.Features.Tags;
@@ -32,6 +33,8 @@ public sealed class WorkEntry
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; set; }
     public List<WorkEntryTag> EntryTags { get; } = [];
+    public string TagSearchText { get; set; } = "";
+    public NpgsqlTsVector SearchVector { get; private set; } = null!;
 }
 
 internal sealed class WorkEntryConfiguration : IEntityTypeConfiguration<WorkEntry>
@@ -45,6 +48,18 @@ internal sealed class WorkEntryConfiguration : IEntityTypeConfiguration<WorkEntr
         entry.HasIndex(e => new { e.UserId, e.WorkDate, e.Id }).IsDescending(false, true, true);
         entry.HasIndex(e => new { e.UserId, e.ProjectId, e.WorkDate, e.Id }).IsDescending(false, false, true, true);
         entry.HasIndex(e => new { e.UserId, e.Sensitivity });
+        entry.HasIndex(e => new { e.UserId, e.Category, e.WorkDate, e.Id });
+        entry.HasIndex(e => new { e.UserId, e.MinutesSpent, e.WorkDate, e.Id });
+        // PostgreSQL generated columns cannot join through WorkEntryTags. Keep tag names
+        // on the entry in the same transaction that changes its links.
+        entry.Property(e => e.TagSearchText).HasDefaultValue("");
+        entry.Property(e => e.SearchVector).HasComputedColumnSql("""
+            to_tsvector('simple'::regconfig, replace(replace(
+              "Title" || ' ' || "Description" || ' ' || coalesce("Outcome",'') || ' ' ||
+              coalesce("Impact",'') || ' ' || coalesce("Learnings",'') || ' ' || "TagSearchText",
+              '++','plusplus'),'#','sharp'))
+            """, stored: true);
+        entry.HasIndex(e => e.SearchVector).HasMethod("GIN");
         entry.Property(e => e.Title).HasMaxLength(EntryLimits.MaxTitle);
         entry.Property(e => e.Description).HasMaxLength(EntryLimits.MaxDescription);
         entry.Property(e => e.Outcome).HasMaxLength(EntryLimits.MaxNotes);

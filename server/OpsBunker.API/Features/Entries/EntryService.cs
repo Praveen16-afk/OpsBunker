@@ -14,11 +14,27 @@ public sealed class EntryService(OpsBunkerDbContext db, TagService tags)
     public async Task<EntryPage?> ListAsync(Guid owner, EntryQuery filter, CancellationToken ct)
     {
         var query = Owned(owner).AsNoTracking();
-        if (filter.ProjectId is Guid project)
+        if (filter.ProjectId is Guid project) query = query.Where(e => e.ProjectId == project);
+        if (!string.IsNullOrWhiteSpace(filter.Q))
         {
-            if (!await ProjectFor(owner, project).AnyAsync(ct)) return null;
-            query = query.Where(e => e.ProjectId == project);
+            // Treat input as plain text, including operators and quotes. Match the vector's
+            // spelling of C# and C++ so those technologies do not collapse into the token C.
+            var terms = filter.Q.Trim().Normalize().Replace("++", "plusplus").Replace("#", "sharp");
+            query = query.Where(e => e.SearchVector.Matches(EF.Functions.PlainToTsQuery("simple", terms)));
         }
+        if (filter.Category is not null)
+        {
+            var category = Enum.Parse<EntryCategory>(filter.Category, true);
+            query = query.Where(e => e.Category == category);
+        }
+        if (filter.Sensitivity is not null)
+        {
+            var sensitivity = Enum.Parse<EntrySensitivity>(filter.Sensitivity, true);
+            query = query.Where(e => e.Sensitivity == sensitivity);
+        }
+        if (filter.HasEvidence is bool hasEvidence)
+            query = query.Where(e => db.EvidenceReferences.Any(r =>
+                r.UserId == owner && r.WorkEntryId == e.Id) == hasEvidence);
         if (filter.From is DateOnly from) query = query.Where(e => e.WorkDate >= from);
         if (filter.To is DateOnly to) query = query.Where(e => e.WorkDate <= to);
         if (!string.IsNullOrWhiteSpace(filter.Tag))
@@ -27,18 +43,36 @@ public sealed class EntryService(OpsBunkerDbContext db, TagService tags)
             query = query.Where(e => e.EntryTags.Any(l => l.Tag.NormalizedName == key));
         }
         var total = await query.CountAsync(ct);
-        var rows = await query.OrderByDescending(e => e.WorkDate).ThenByDescending(e => e.Id)
-            .Skip((filter.Page - 1) * filter.PageSize).Take(filter.PageSize)
-            .Include(e => e.EntryTags).ThenInclude(l => l.Tag).ToListAsync(ct);
-        return new(rows.ConvertAll(EntryResponse.From), filter.Page, filter.PageSize, total);
+        var offset = (filter.Page - 1) * filter.PageSize;
+        if (offset >= total)
+        {
+            // A matching entry already proves project ownership via the composite FK.
+            if (total == 0 && filter.ProjectId is Guid id && !await ProjectFor(owner, id).AnyAsync(ct))
+                return null;
+            return new([], filter.Page, filter.PageSize, total);
+        }
+
+        var ordered = filter.Sort switch
+        {
+            "oldest" => query.OrderBy(e => e.WorkDate).ThenBy(e => e.Id),
+            "longest" => query.OrderByDescending(e => e.MinutesSpent)
+                .ThenByDescending(e => e.WorkDate).ThenByDescending(e => e.Id),
+            "shortest" => query.OrderBy(e => e.MinutesSpent).ThenBy(e => e.WorkDate).ThenBy(e => e.Id),
+            _ => query.OrderByDescending(e => e.WorkDate).ThenByDescending(e => e.Id)
+        };
+        var rows = await Responses(ordered.Skip(offset).Take(filter.PageSize)).ToListAsync(ct);
+        return new(rows, filter.Page, filter.PageSize, total);
     }
 
-    public async Task<EntryResponse?> GetAsync(Guid owner, Guid id, CancellationToken ct)
-    {
-        var entry = await Owned(owner).AsNoTracking().Include(e => e.EntryTags).ThenInclude(l => l.Tag)
-            .SingleOrDefaultAsync(e => e.Id == id, ct);
-        return entry is null ? null : EntryResponse.From(entry);
-    }
+    // Project only response fields, never the search vector or the duplicated tag text.
+    private static IQueryable<EntryResponse> Responses(IQueryable<WorkEntry> rows) =>
+        rows.Select(e => new EntryResponse(e.Id, e.ProjectId, e.WorkDate, e.Title, e.Description,
+            e.Category, e.MinutesSpent, e.Outcome, e.Impact, e.Blockers, e.Learnings, e.NextSteps,
+            e.Sensitivity, e.CreatedAt, e.UpdatedAt,
+            e.EntryTags.OrderBy(l => l.Tag.NormalizedName).Select(l => l.Tag.Name).ToArray()));
+
+    public Task<EntryResponse?> GetAsync(Guid owner, Guid id, CancellationToken ct) =>
+        Responses(Owned(owner).AsNoTracking().Where(e => e.Id == id)).SingleOrDefaultAsync(ct);
 
     public async Task<EntryResponse?> SaveAsync(Guid owner, Guid? id, EntryRequest request, CancellationToken ct)
     {
@@ -85,6 +119,8 @@ public sealed class EntryService(OpsBunkerDbContext db, TagService tags)
         entry.UpdatedAt = now;
 
         var selected = await tags.ResolveAsync(owner, request.Tags, ct);
+        entry.TagSearchText = string.Join(' ', selected.OrderBy(t => t.NormalizedName, StringComparer.Ordinal)
+            .Select(t => t.Name));
         var keep = selected.Select(t => t.Id).ToHashSet();
         entry.EntryTags.RemoveAll(link => !keep.Contains(link.TagId));
         var existing = entry.EntryTags.Select(link => link.TagId).ToHashSet();
