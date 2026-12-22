@@ -52,7 +52,7 @@ public sealed class OwnerCommand(UserManager<ApplicationUser> users, OpsBunkerDb
             || await db.Users.AnyAsync())
             return false;
 
-        var owner = new ApplicationUser { Id = Guid.NewGuid(), Email = email, UserName = email };
+        var owner = new ApplicationUser { Id = Guid.NewGuid(), Email = email, UserName = email, Settings = new() };
         try
         {
             return (await users.CreateAsync(owner, password)).Succeeded;

@@ -56,7 +56,13 @@ export function Shell({
   const id = useMatch("/projects/:projectId")?.params.projectId?.toLowerCase();
   const { owner, logout, signingOut } = useAuth();
   const email = owner?.email ?? "";
-  const initials = email.slice(0, 2).toUpperCase();
+  const name = owner?.displayName || email;
+  const initials = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0])
+    .join("")
+    .toUpperCase();
   const [compact, collapse] = useState(false);
   const [mobile, show] = useState(false);
   const toggle = () => collapse(!compact);
@@ -170,8 +176,8 @@ export function Shell({
             {!short && (
               <>
                 <span className="text-left min-w-0">
-                  <span className="block truncate" title={email}>
-                    {email}
+                  <span className="block truncate" title={name}>
+                    {name}
                   </span>
                   <small>Personal workspace</small>
                 </span>

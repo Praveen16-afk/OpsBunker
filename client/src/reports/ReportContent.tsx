@@ -37,7 +37,7 @@ export function ReportMetrics({ report: r }: { report: WorkReport }) {
       icon: CalendarCheck,
       label: "Active days",
       value: r.activeDays,
-      detail: "Days with logged work",
+      detail: `${r.loggedScheduledDays} of ${r.scheduledDays} scheduled days logged`,
     },
     {
       icon: Paperclip,

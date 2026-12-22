@@ -2,6 +2,33 @@
 
 The React client authenticates one owner through the .NET 10 API with ASP.NET Core Identity and PostgreSQL. Projects and work entries persist in PostgreSQL. The workspace starts with no sample projects, work entries or activity.
 
+## Owner settings
+
+Open [Settings](http://127.0.0.1:5174/settings) to view the owner email and join date, change the display name, select Dark, Light or System, choose a time zone and set working days. Choose **Save changes**. The header theme switch saves a light or dark preference immediately. System follows device appearance. Only appearance is cached locally for the sign-in screen.
+
+New owners start with Dark, Asia/Kolkata and Monday through Friday. The `AddUserSettings` migration preserves each existing owner's time zone. Apply the [reviewed migration and grants](#reviewed-native-migrations) before running the updated API. Work dates remain calendar dates. The time zone sets today, new entry defaults, timestamp displays and report boundaries. Reporting weeks stay Monday–Sunday. Working days affect schedule counts and off-day hints. All logged time still counts, even on days off. Historical schedule counts use the current preference.
+
+| Owner-only endpoint | Contract |
+| --- | --- |
+| `GET /api/settings` | Account identity, display name, preferences and UTC timestamps |
+| `PUT /api/settings` | Send `displayName` (1–80 characters), `theme` (dark, light or system), `timeZone` (IANA or UTC) and `workingDays` (one or more distinct integers, Monday 1 through Sunday 7). Include the returned `updatedAt` to reject stale edits with 409. |
+| `POST /api/settings/password` | Send `currentPassword` and a different `newPassword` (6–128 characters under the current Identity policy). Returns 204 on success. Limited to five attempts per IP per minute. |
+
+Writes require a fresh CSRF token in `X-CSRF-TOKEN` from `GET /api/auth/csrf`. Identity checks the current password, updates the password hash and security stamp, and refreshes the current session. Other sessions lose access on their next request. **Sign out** revokes all sessions.
+
+### Test settings locally
+
+The local test project uses the [disposable PostgreSQL fixture](#verify-the-restore-command-locally) on 55435. The optional Playwright run also needs Chrome, the installed client dependencies and free loopback port 5197. Check listeners, port exclusions and Docker mappings before starting. It launches its own API on a dynamic loopback port, changes only a synthetic owner's password and removes its test download.
+
+```powershell
+try {
+    $env:OPSBUNKER_SETTINGS_BROWSER = '1'
+    dotnet test server/OpsBunker.Tests -c Release --filter "FullyQualifiedName~SettingsTests"
+} finally {
+    Remove-Item Env:OPSBUNKER_SETTINGS_BROWSER -ErrorAction SilentlyContinue
+}
+```
+
 ## Projects
 
 Open [Projects](http://127.0.0.1:5174/projects) after signing in. Choose **New project**, enter a name and start date, choose a status and save. Reload to check persistence. Search by name, organization alias or description and filter by status. Select a row to open its details, or use its action menu to edit, archive or confirm deletion. Restore an archived project by editing its status. Project totals include saved entries. Choose View entries to open the project history. Archive preserves history and removes the project from quick entry. Use only permitted, non-confidential aliases and descriptions.
@@ -52,10 +79,12 @@ Both operations require the owner session. Reports are generated on demand. **Co
 
 Open [Settings](http://127.0.0.1:5174/settings) for a full private backup or [Reports](http://127.0.0.1:5174/reports) to export the selected period. Choose a format, optionally select dates and a project, review the scope, check the confirmation and choose **Download**. Clearing both dates and choosing **All projects** includes the entire workspace in JSON. Any filter makes the JSON file a partial export.
 
-- **Private JSON** uses `GET /api/export?format=json`. Schema version 1 includes a UTC export timestamp, filter scope, time zone, projects, work entries, tags, entry-tag links and evidence references. IDs and timestamps preserve relationships. Unfiltered backups include archived and empty projects and unused tags. The browser supplies the local theme via `X-OpsBunker-Theme` (dark or light). Direct API downloads without this header have a null theme. Identity, credentials, cookies, application configuration and search indexes are excluded. The file is unencrypted. Store it in an encrypted location.
+- **Private JSON** uses `GET /api/export?format=json`. Schema version 1 includes a UTC export timestamp, filter scope, time zone, theme, working days, projects, work entries, tags, entry-tag links and evidence references. IDs and timestamps preserve relationships. Unfiltered backups include archived and empty projects and unused tags. Saved preferences take precedence over the legacy `X-OpsBunker-Theme` header. Identity, credentials, cookies, application configuration and search indexes are excluded. The file is unencrypted. Store it in an encrypted location.
 - **Professional Markdown** uses `GET /api/export?format=md`. It groups only Shareable Sanitized entries by project and work date. It includes project names, titles, time, tags, outcomes, impact and learnings. Entries with recorded results are marked for accomplishment review. Evidence is off by default. Authorize `includeEvidence=true` only if every selected reference may be shared. This adds labels and simple identifiers, omitting reference URLs and descriptions. Check the text against your organization's policy before external use. Classification alone cannot verify the contents of a note.
 
 Both formats accept independent inclusive `from` and `to` dates (YYYY-MM-DD) and an optional `projectId`. Example — `GET /api/export?format=md&from=2026-04-01&to=2026-04-30`. Requests require an owner session. Invalid filters return 400. Unknown or inaccessible projects return 404. Recognizable credential patterns and unsafe evidence URLs in a backup block the download with 422. The checks cannot recognize every secret in free text. Never enter credentials or restricted data.
+
+For recovery instructions, see [Private JSON backup and restore](#private-json-backup-and-restore).
 
 ### API verification
 
@@ -197,22 +226,22 @@ Missing or invalid CSRF gives 400. Failed, unknown and locked sign-ins give the 
 
 ## Continuous integration
 
-[CI](.github/workflows/ci.yml) runs on pushes to `main` and `develop` and pull requests targeting either branch. Once the workflow is on the default branch, use **Actions → CI → Run workflow** for a manual check. A newer run on the same ref cancels the previous run.
+[CI](.github/workflows/ci.yml) runs on pushes to `main` and `develop` and pull requests targeting either branch. Once the workflow is on the default branch, use **Actions → CI → Run workflow** for a manual check.
 
-Both jobs run independently on GitHub-hosted Ubuntu runners with a 15-minute limit each. The workflow has read-only repository access, uses official actions pinned to commit hashes and requires no repository secrets. It has no deployment step.
+Both jobs run independently on GitHub-hosted Ubuntu runners. The workflow has read-only repository access, uses official actions and requires no repository secrets. It has no deployment step.
 
 | Job | Checks |
 | --- | --- |
-| Backend CI | Uses the .NET SDK from [server/global.json](server/global.json), restores locked NuGet packages, builds Release and runs xUnit. Download **backend-test-results** from the run summary for the TRX report, retained for seven days even when tests fail. |
+| Backend CI | Uses .NET 10, restores API packages and builds the API in Release mode. |
 | Frontend CI | Uses Node.js 24 LTS, caches npm downloads by `client/package-lock.json`, runs `npm ci`, lints TypeScript and TSX with zero warnings allowed, runs the npm test script when present, then type-checks and builds with Vite. |
 
-The backend checkout excludes the sensitive local API `appsettings.json`. Current xUnit logging tests use an in-memory ASP.NET Core server, temporary log directories and an isolated test configuration. They open no database connection. No PostgreSQL service or credentials are needed. If database tests return, provision a disposable CI database and verify its identity before writes.
+The current checkout ignores the local xUnit project and the hosted backend job builds only the API. Run the [restore tests](#verify-the-restore-command-locally) locally. They provision their own disposable PostgreSQL instance. Never point them at a persistent database.
 
 There is currently no client `test` script. The Playwright helper files depend on a separate disposable owner fixture. The workflow will run an npm test script automatically once configured and will fail if that script fails.
 
-### Run the same checks locally
+### Run builds and tests locally
 
-Use a clean working copy with the .NET 10.0.405 SDK or a later patch in its feature band and Node.js 24 LTS. Start each block at the repository root. Run the client block away from a running Vite workspace because `npm ci` replaces `node_modules`.
+Use the .NET 10 SDK and Node.js 24 LTS. The solution commands require the local test project and the [restore test prerequisites](#verify-the-restore-command-locally). Start each block at the repository root. Run the client block away from a running Vite workspace because `npm ci` replaces `node_modules`.
 
 ```powershell
 Set-Location server
@@ -262,6 +291,7 @@ try {
     @'
 GRANT SELECT ON "AspNetUsers", "AspNetUserClaims", "AspNetUserRoles", "AspNetRoles", "AspNetRoleClaims", "AspNetUserLogins", "AspNetUserTokens" TO opsbunker_app;
 GRANT INSERT, UPDATE ON "AspNetUsers" TO opsbunker_app;
+GRANT SELECT, INSERT, UPDATE ON "UserSettings" TO opsbunker_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "Projects", "WorkEntries" TO opsbunker_app;
 GRANT SELECT, INSERT ON "Tags" TO opsbunker_app;
 GRANT SELECT, INSERT, DELETE ON "WorkEntryTags" TO opsbunker_app;
@@ -272,6 +302,72 @@ SELECT "MigrationId" FROM "__EFMigrationsHistory";
 } finally {
     Remove-Item Env:PGPASSWORD,Env:ConnectionStrings__OpsBunker -ErrorAction SilentlyContinue
 }
+```
+
+## Private JSON backup and restore
+
+### Create and store a backup
+
+1. Sign in and open **Settings**. Choose **Private JSON**, **All projects** and **All dates**. Confirm the scope and download. The equivalent authenticated request is `GET /api/export?format=json` without filters. A complete file has `schemaVersion: 1` and `scope.isFullBackup: true`.
+2. Save directly to a private encrypted volume. Avoid source control, shared folders, synchronized Desktop folders and unencrypted Downloads. JSON is plaintext. Keep the encryption key or recovery passphrase separately in a secure password manager.
+3. Back up weekly and before major changes. Keep multiple dated copies including an offline encrypted copy. Validate each new copy and periodically rehearse recovery on a separate machine. Retain the previous good backup until you have verified the replacement. See [CISA's backup guidance](https://www.cisa.gov/sites/default/files/2025-03/StopRansomware-Guide%20508.pdf#page=5).
+
+### Validate without writing
+
+From the repository root in PowerShell, substitute your actual private file path. Use a trusted file only. Keep the existing connection configuration private. No API or Vite process is needed.
+
+```powershell
+$backup = Read-Host 'Full path to your private JSON backup'
+dotnet build server/OpsBunker.API -c Release
+if ($LASTEXITCODE) { throw 'Build failed' }
+dotnet run --project server/OpsBunker.API -c Release --no-build -- restore --dry-run "$backup"
+if ($LASTEXITCODE) { throw 'Validation failed. Do not apply this file.' }
+```
+
+The command verifies the target **before reading the file**. It requires the Development launch profile, loopback `127.0.0.1`, database `opsbunker_db`, role `opsbunker_app` and either the native cluster on 55434 or the configured Compose mapping 5434 to 5432. It checks the live database, role, server port, native cluster name, schema markers and the single owner. Production and arbitrary database targets are refused. Testing accepts only a separate `opsbunker_test` cluster on 55435.
+
+Dry-run uses a read-only transaction. It validates the schema, supported enum names, required fields, dates, timestamps, current text limits, IDs, duplicate keys and records, normalized names, relationships and reference URLs. It prints the export time and record counts. You can validate on your populated source database. A valid backup can still report **Applying here is blocked**. Dry-run does not test write privileges or guarantee that a future transaction will succeed.
+
+### Restore into an empty workspace
+
+1. Use an independently provisioned local OpsBunker installation with current migrations and [one initialized owner](#create-your-owner-once). Keep the source intact. **Never clear a working installation to make a restore fit.** The destination must have zero projects, entries, tags, links and evidence references. Even unused tags block the operation.
+2. Confirm the destination using [the native cluster check](#verify-the-native-cluster) for native PostgreSQL, then repeat the dry-run there. Keep other writers offline during recovery. Review the target, timestamp and counts.
+3. The documented PostgreSQL 17/18 runtime grants need temporary additions for exclusive writer coordination and evidence insertion. As the administrator of the **verified recovery database only**, record existing grants. For the baseline grants documented here, run the following SQL in that database. Keep the CLI on its restricted application role. See [PostgreSQL table lock privileges](https://www.postgresql.org/docs/18/sql-lock.html).
+
+```sql
+GRANT MAINTAIN ON public."Tags", public."WorkEntryTags", public."EvidenceReferences" TO opsbunker_app;
+GRANT INSERT ON public."EvidenceReferences" TO opsbunker_app;
+```
+
+4. Use an interactive terminal. The apply command validates again, holds the validated data in memory and asks you to type **RESTORE opsbunker_db** exactly. Press Enter to cancel. Redirected input or output cannot confirm a write.
+
+```powershell
+dotnet run --project server/OpsBunker.API -c Release --no-build -- restore --apply "$backup"
+```
+
+5. After confirmation, the CLI locks all affected tables without waiting, rechecks the owner and emptiness, inserts records, rebuilds tag search text, verifies IDs and relationships and commits one transaction. Any failed validation or uncommitted transaction leaves no partial import. If the connection drops during commit, check the destination before retrying. No delete, merge, overwrite or force option exists.
+6. **After success, cancellation or failure**, remove only the permissions added in step 3. For the documented baseline use the SQL below on the same verified target.
+
+```sql
+REVOKE INSERT ON public."EvidenceReferences" FROM opsbunker_app;
+REVOKE MAINTAIN ON public."Tags", public."WorkEntryTags", public."EvidenceReferences" FROM opsbunker_app;
+```
+
+7. Sign in as the destination owner. Compare counts, project and tag links, private entries and evidence references with the source. Search for a known tag and generate a fresh full export for comparison. A new export timestamp is expected.
+
+### Version 1 limits
+
+- Only complete UTF-8 JSON exports up to 32 MiB are accepted. Filtered JSON, Markdown, PostgreSQL dumps and unsupported schema versions are rejected. The command has no HTTP endpoint.
+- IDs, relationships and saved UTC timestamps are preserved. The file contains no owner identity or proof of origin. The command assigns all records to the destination's existing owner. Time zone, theme and optional working days are validated as informational preferences. Older version 1 files may omit working days. The destination account, password, sessions and saved preferences remain unchanged.
+- No password hashes, credentials, application configuration or authentication keys are imported. Recognizable credentials in text are rejected, but free-text screening cannot prove a file is safe. The format has no built-in encryption or signature.
+- Evidence includes metadata only. URLs are never fetched. There are no attachment bytes or external resources in this format. If file storage is enabled later, it will need its own encrypted backup and recovery procedure.
+
+### Verify the restore command locally
+
+The local xUnit project requires PostgreSQL 18 tools (`initdb`, `pg_ctl`) on PATH and a free loopback port 55435. Check listeners, port exclusions and Docker mappings first. Leave occupied ports alone. The fixture generates random credentials, verifies its temporary data directory and cluster before schema setup, runs synthetic restore and rollback checks, then stops only its own instance. It never uses local application settings for database access.
+
+```powershell
+dotnet test server/OpsBunker.Tests -c Release --filter "FullyQualifiedName~BackupTests|FullyQualifiedName~RestoreIntegrationTests"
 ```
 
 ## Native database backup

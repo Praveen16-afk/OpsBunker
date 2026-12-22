@@ -11,6 +11,8 @@ public sealed record WorkReport(
 {
     public long Hours => TotalMinutes / 60;
     public int Minutes => (int)(TotalMinutes % 60);
+    public int ScheduledDays { get; init; }
+    public int LoggedScheduledDays { get; init; }
 }
 
 public sealed record ProjectContribution(Guid ProjectId, string Name, long Minutes,

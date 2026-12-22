@@ -13,6 +13,8 @@ export type WorkReport = {
   totalMinutes: number;
   entryCount: number;
   activeDays: number;
+  scheduledDays: number;
+  loggedScheduledDays: number;
   evidenceReferenceCount: number;
   entriesWithEvidence: number;
   privateEntryCount: number;

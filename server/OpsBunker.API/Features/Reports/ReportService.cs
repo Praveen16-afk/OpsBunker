@@ -7,13 +7,16 @@ public sealed class ReportService(OpsBunkerDbContext db, TimeProvider clock)
 {
     public async Task<WorkReport> WeeklyAsync(Guid owner, DateOnly? startDate, CancellationToken ct)
     {
-        var date = startDate ?? ReportingCalendar.Today(clock, await db.Users.Where(u => u.Id == owner)
-            .Select(u => u.TimeZone).SingleOrDefaultAsync(ct));
+        var calendar = await ReportingCalendar.ForOwnerAsync(db, owner, ct);
+        var date = startDate ?? ReportingCalendar.Today(clock, calendar.TimeZone);
         var monday = ReportingCalendar.Monday(date);
-        return await SummaryAsync(owner, monday, monday.AddDays(6), ct);
+        return await BuildAsync(owner, monday, monday.AddDays(6), calendar, ct);
     }
 
-    public async Task<WorkReport> SummaryAsync(Guid owner, DateOnly first, DateOnly last, CancellationToken ct)
+    public async Task<WorkReport> SummaryAsync(Guid owner, DateOnly first, DateOnly last, CancellationToken ct) =>
+        await BuildAsync(owner, first, last, await ReportingCalendar.ForOwnerAsync(db, owner, ct), ct);
+
+    private async Task<WorkReport> BuildAsync(Guid owner, DateOnly first, DateOnly last, ReportingCalendar calendar, CancellationToken ct)
     {
         // Keep one row per task. Project the tag collection and reference count independently
         // so multiple references and tags cannot multiply the logged duration.
@@ -29,6 +32,10 @@ public sealed class ReportService(OpsBunkerDbContext db, TimeProvider clock)
                 entry.EntryTags.Where(l => l.UserId == owner && l.Tag.UserId == owner)
                     .Select(l => l.Tag.Name).ToArray())
             ).ToListAsync(ct);
-        return ReportCalculator.Calculate(first, last, rows);
+        return ReportCalculator.Calculate(first, last, rows) with
+        {
+            ScheduledDays = calendar.CountDays(first, last),
+            LoggedScheduledDays = rows.Select(e => e.WorkDate).Distinct().Count(calendar.IsWorkingDay)
+        };
     }
 }

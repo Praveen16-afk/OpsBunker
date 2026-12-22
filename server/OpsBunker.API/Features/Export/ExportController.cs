@@ -9,7 +9,7 @@ namespace OpsBunker.API.Features.Export;
 public sealed class ExportController(ExportService exports) : ControllerBase
 {
     [HttpGet, EndpointSummary("Download a private JSON backup or sanitized Markdown work report")]
-    [EndpointDescription("Use format=json or format=md, optional inclusive from/to dates and projectId. Markdown includes only ShareableSanitized entries. Set includeEvidence=true only after authorizing their reference labels and identifiers. JSON includes all matching evidence. X-OpsBunker-Theme optionally records the browser theme in JSON.")]
+    [EndpointDescription("Use format=json or format=md, optional inclusive from/to dates and projectId. Markdown includes only ShareableSanitized entries. Set includeEvidence=true only after authorizing their reference labels and identifiers. JSON includes all matching evidence and saved preferences. X-OpsBunker-Theme is a fallback for legacy profiles.")]
     [ProducesResponseType(typeof(FileContentResult), 200, "application/json", "text/markdown")]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(401)]

@@ -178,6 +178,15 @@ export function EntryForm({
   onBusy,
 }: FormProps & { quick?: boolean; onBusy?: (value: boolean) => void }) {
   const { owner } = useAuth();
+  const [workDate, setWorkDate] = useState(
+    () => entry?.workDate ?? day(0, owner?.timeZone),
+  );
+  const offDay =
+    workDate &&
+    owner?.workingDays &&
+    !owner.workingDays.includes(
+      new Date(workDate + "T00:00Z").getUTCDay() || 7,
+    );
   const [tags, setTags] = useState(entry?.tags ?? []);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
@@ -293,7 +302,8 @@ export function EntryForm({
                   type="date"
                   min="0001-01-02"
                   max="9999-12-30"
-                  defaultValue={entry?.workDate ?? day(0, owner?.timeZone)}
+                  value={workDate}
+                  onChange={(event) => setWorkDate(event.target.value)}
                 />
               </Label>
               <Label>
@@ -323,6 +333,11 @@ export function EntryForm({
                 />
               </Label>
             </div>
+            <small>
+              {owner?.timeZone}
+              {offDay &&
+                " · Outside your working days. You can still log work."}
+            </small>
             <Label>
               Description
               <Textarea

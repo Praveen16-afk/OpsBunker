@@ -28,12 +28,15 @@ type Props = {
 export default function Overview({ data, analytics }: Props) {
   const week = analytics.activity.data;
   const current = week?.weekStart === data.weekStart ? week.days : [];
+  const scheduled = current.filter((d) => d.isWorkingDay);
   const metrics = [
     {
       label: "Weekly hours",
       Icon: Clock3,
       value: duration(data.weekMinutes),
-      detail: "This week",
+      detail: scheduled.length
+        ? `${scheduled.filter((d) => d.entryCount).length}/${scheduled.length} workdays`
+        : "This week",
       color: colors[0],
       points: current.map((d) => d.minutes),
     },

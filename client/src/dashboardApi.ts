@@ -31,7 +31,12 @@ export type DashboardOverview = {
 export type WeeklyActivity = {
   weekStart: string;
   weekEnd: string;
-  days: { date: string; minutes: number; entryCount: number }[];
+  days: {
+    date: string;
+    minutes: number;
+    entryCount: number;
+    isWorkingDay: boolean;
+  }[];
 };
 
 export function useAnalytics(view: "dashboard" | "projects" | null) {

@@ -20,7 +20,7 @@ import {
 import { ProjectDialog } from "./ProjectDialog";
 import { useProjects, type ProjectAction } from "./projects";
 import { ExportDialog, type ExportSelection } from "./export/ExportDialog";
-import { Settings } from "./export/Settings";
+const Settings = lazy(() => import("./settings/Settings"));
 
 const Overview = lazy(() => import("./Charts"));
 const Reports = lazy(() => import("./reports/Reports"));
@@ -33,7 +33,10 @@ export default function Dashboard({
   toggle: () => void;
 }) {
   const { owner } = useAuth();
-  const firstName = owner?.email.split(/[.@_+-]/)[0] || "";
+  const firstName =
+    owner?.displayName?.split(/\s+/)[0] ||
+    owner?.email.split(/[.@_+-]/)[0] ||
+    "";
   const greeting =
     firstName && firstName.length <= 18
       ? ", " + firstName.charAt(0).toUpperCase() + firstName.slice(1)
@@ -107,19 +110,25 @@ export default function Dashboard({
       filter={dashboard}
     >
       <main>
-        {loading ? (
-          managing || entryRoute || reports || settings ? (
+        {settings ? (
+          <Suspense fallback={<p role="status">Loading settings…</p>}>
+            <Settings openExport={openExport} />
+          </Suspense>
+        ) : loading ? (
+          managing || entryRoute || reports ? (
             <ProjectsLoading />
           ) : (
             <DashboardSkeleton />
           )
         ) : error ? (
           <ProjectsError message={error} retry={retry} />
-        ) : settings ? (
-          <Settings dark={dark} toggle={toggle} openExport={openExport} />
         ) : reports ? (
           <Suspense fallback={<p role="status">Loading reports…</p>}>
-            <Reports revision={revision} openExport={openExport} />
+            <Reports
+              key={owner?.timeZone + "/" + owner?.workingDays?.join()}
+              revision={revision}
+              openExport={openExport}
+            />
           </Suspense>
         ) : listing ? (
           <EntryList
