@@ -104,7 +104,7 @@ Replace the project ID below with one of your own non-archived project IDs. The 
 
 Use PowerShell 7 at the repository root. No PowerShell script files are required. This checkout already has a migrated native PostgreSQL 18 cluster at 127.0.0.1 port 55434. Vite uses port 5174 and proxies to 5280. The Scalar walkthrough uses 5281. Leave other applications and database stores alone.
 
-Check the server after reboot. Only run the start command when this cluster is stopped and 55434 is free.
+Check the server after reboot. If the login page loads but signing in fails, check [API health](http://127.0.0.1:5174/api/health). A 503 can mean the native PostgreSQL cluster is stopped. An anonymous 401 from `/api/auth/me` is expected while signed out. Only run the start command when this cluster is stopped and 55434 is free.
 
 ```powershell
 $folder = Join-Path $env:LOCALAPPDATA 'OpsBunker/dev18'
@@ -145,18 +145,30 @@ Enter the email, then the passphrase twice, pressing Enter after each. All three
 
 ## Configuration
 
-Use **server/OpsBunker.API/appsettings.json** for all local settings. There is no separate private settings file. This checkout is in OneDrive. Windows DPAPI protects the database passwords for the current Windows account. Treat the entire file as sensitive, keep it out of commits and avoid screenshots.
+The existing **server/OpsBunker.API/appsettings.json** holds the base settings. This checkout is in OneDrive and Git already tracks that file. Windows DPAPI protects the local database passwords for the current Windows account. Treat the file as sensitive, review changes privately and never stage credentials. Use User Secrets for new local secrets.
 
 | Setting | Purpose |
 | --- | --- |
 | `ConnectionStrings.OpsBunker` | Native application connection with visible host, database, user and port. The password starts with `dpapi:`. |
 | `NativePostgres.AdminPasswordDpapi` | Windows-encrypted administrator credential for local maintenance only. |
 | `Compose.OPSBUNKER_PASSWORD` and `Compose.APP_PASSWORD` | Separate encrypted credentials for the optional Compose setup. |
-| `EntryLimits`, `Identity`, `Logging` | Validation limits, password and lockout rules, logging levels. |
+| `EntryLimits`, `Identity`, `Serilog` | Validation limits, password and lockout rules, logging levels. |
 
-The local file is Git-ignored. Build and publish output use the credential-free `appsettings.example.json` as appsettings.json. Run the API from the project directory or with `dotnet run --project server/OpsBunker.API` to load the local settings. Owner passwords remain Identity hashes. Cookies, CSRF tokens, Data Protection keys and disposable test passwords are managed at runtime.
+The project excludes the sensitive base file from build and publish output. Run from the project directory or with `dotnet run --project server/OpsBunker.API` to load it. Published hosts must supply the required Identity and database settings and logging levels through host configuration. Owner passwords remain Identity hashes.
 
 Environment overrides such as `ConnectionStrings__OpsBunker` take priority. Production must supply its own connection through the host secret store. A Windows-protected local connection works only in Development on the original account. To switch to User Secrets later, run `dotnet user-secrets init --project server/OpsBunker.API`, set `ConnectionStrings:OpsBunker` securely, remove that key from the local file and verify health after restarting.
+
+## Structured logging
+
+Serilog.AspNetCore 10.0.0 supplies the ASP.NET Core `ILogger<T>` provider, request middleware and console and file sinks. The API writes one JSON object per line to the console in every environment. Production uses console only. Keep sink registration in code so both outputs use the same restricted JSON formatter.
+
+- `Serilog.MinimumLevel` in the existing API `appsettings.json` sets Information for the application and Warning for Microsoft, ASP.NET Core, EF Core and Npgsql. For temporary diagnostics change the `OpsBunker.API` override in `appsettings.Development.json` to `Debug`. Keep framework levels at Warning.
+- Local files default to off. In Development set `Serilog.LocalFileEnabled` to `true` in `appsettings.Development.json` or set `$env:Serilog__LocalFileEnabled = 'true'` before starting the process. The sink rolls daily under `server/OpsBunker.API/logs/opsbunker-YYYYMMDD.log`. Retention is capped at seven files and seven days, evaluated when a file opens or rolls. There is no background cleanup while the API is offline. Keep the folder private and outside cloud sync. Restart after changing options.
+- The startup `Listening` event reports numeric server bindings. Request events include `serverIp` and `serverPort` from the API socket. In local development, Vite on 5174 forwards to `127.0.0.1:5280`. Client IPs, forwarding headers and the Host header are excluded.
+- Request events contain the HTTP method, route template or `unmatched`, status, elapsed milliseconds, trace ID and outcome. Match the trace ID with ProblemDetails. The outer logger records the final status once for handled conflicts and unexpected failures. Login rejection, throttling and service outages have distinct outcomes. Framework diagnostics use categories and numeric event IDs when available.
+- Never log arbitrary values, scopes, raw paths, query strings, headers, cookies, tokens, bodies, SQL, credentials, private work or evidence URLs. The formatter omits free text and exception details. Add only reviewed, fixed event names and safe fields. Keep proxy and hosting access logs equally restricted.
+
+To check manually, run the API on an available loopback port as below. Request `/api/auth/me?q=synthetic-check` anonymously. Look for a 401 event with route `api/auth/me` and no query text. Stop your own test instance with Ctrl+C and check the shutdown event. Remove the temporary override with `Remove-Item Env:Serilog__LocalFileEnabled -ErrorAction SilentlyContinue`.
 
 ## Run the API and test with Scalar
 
@@ -183,18 +195,41 @@ Use a fresh private browser window at [Scalar](http://127.0.0.1:5281/scalar/v1).
 
 Missing or invalid CSRF gives 400. Failed, unknown and locked sign-ins give the same 401 message. Policy denial gives 403. Login allows 10 requests per IP per minute. Other auth routes share a 120-per-minute IP limit. Excess requests return 429. Five failed passwords lock the owner for 15 minutes. The nonpersistent HttpOnly SameSite=Lax session has a sliding 30-minute idle timeout. Use HTTPS in production with protected persistent Data Protection keys, Secure host-only cookies and private database configuration. Development Scalar and [OpenAPI](http://127.0.0.1:5281/openapi/v1.json) are disabled outside Development. Do not deploy this local configuration.
 
-## Rebuild and run tests
+## Continuous integration
 
-Use .NET 10 SDK and PostgreSQL 18 command-line tools on PATH. Use Release to avoid the already running Debug process.
+[CI](.github/workflows/ci.yml) runs on pushes to `main` and `develop` and pull requests targeting either branch. Once the workflow is on the default branch, use **Actions → CI → Run workflow** for a manual check. A newer run on the same ref cancels the previous run.
+
+Both jobs run independently on GitHub-hosted Ubuntu runners with a 15-minute limit each. The workflow has read-only repository access, uses official actions pinned to commit hashes and requires no repository secrets. It has no deployment step.
+
+| Job | Checks |
+| --- | --- |
+| Backend CI | Uses the .NET SDK from [server/global.json](server/global.json), restores locked NuGet packages, builds Release and runs xUnit. Download **backend-test-results** from the run summary for the TRX report, retained for seven days even when tests fail. |
+| Frontend CI | Uses Node.js 24 LTS, caches npm downloads by `client/package-lock.json`, runs `npm ci`, lints TypeScript and TSX with zero warnings allowed, runs the npm test script when present, then type-checks and builds with Vite. |
+
+The backend checkout excludes the sensitive local API `appsettings.json`. Current xUnit logging tests use an in-memory ASP.NET Core server, temporary log directories and an isolated test configuration. They open no database connection. No PostgreSQL service or credentials are needed. If database tests return, provision a disposable CI database and verify its identity before writes.
+
+There is currently no client `test` script. The Playwright helper files depend on a separate disposable owner fixture. The workflow will run an npm test script automatically once configured and will fail if that script fails.
+
+### Run the same checks locally
+
+Use a clean working copy with the .NET 10.0.405 SDK or a later patch in its feature band and Node.js 24 LTS. Start each block at the repository root. Run the client block away from a running Vite workspace because `npm ci` replaces `node_modules`.
 
 ```powershell
-dotnet tool restore
-dotnet restore server --locked-mode
-dotnet build server -c Release --no-restore
-dotnet test server -c Release --no-build
+Set-Location server
+dotnet restore OpsBunker.slnx --locked-mode
+dotnet build OpsBunker.slnx -c Release --no-restore
+dotnet test OpsBunker.slnx -c Release --no-build --logger "trx;LogFileName=backend.trx" --results-directory TestResults
 ```
 
-xUnit starts its own short-lived PostgreSQL cluster on 127.0.0.1 port 55435 and verifies the target before creating any tables. The tests use a random restricted password and one disposable schema per case. The fixture shuts down and removes only its own temporary cluster. If the port is occupied, leave the listener alone. The suite applies generated EF migration scripts to its isolated schemas.
+```powershell
+Set-Location client
+npm.cmd ci
+npm.cmd run lint
+npm.cmd test --if-present
+npm.cmd run build
+```
+
+The build runs `npm run typecheck` (`tsc --noEmit`) before Vite. Inspect `server/TestResults/backend.trx` for local backend results.
 
 ## Fresh native development setup only
 
@@ -212,21 +247,7 @@ REVOKE CONNECT ON DATABASE opsbunker_db FROM PUBLIC;
 GRANT CONNECT ON DATABASE opsbunker_db TO opsbunker_app;
 ```
 
-4. Create the local JSON from the safe template once. Use the same two passwords and do not echo their values.
-
-```powershell
-$admin = Read-Host 'Admin password' -AsSecureString
-$appPassword = Read-Host 'Application password' -AsSecureString
-try {
-    $config = Get-Content -Raw server/OpsBunker.API/appsettings.example.json | ConvertFrom-Json -AsHashtable
-    $app = ConvertFrom-SecureString $appPassword
-    $config.ConnectionStrings = @{OpsBunker="Host=127.0.0.1;Port=55434;Database=opsbunker_db;Username=opsbunker_app;Password=dpapi:$app;Timeout=5"}
-    $config.NativePostgres = @{AdminPasswordDpapi=(ConvertFrom-SecureString $admin)}
-    $config | ConvertTo-Json -Depth 8 | Out-File -LiteralPath "server/OpsBunker.API/appsettings.json" -Encoding utf8NoBOM -NoClobber
-} finally {
-    Remove-Variable config,app,admin,appPassword -ErrorAction SilentlyContinue
-}
-```
+4. Supply your application connection through User Secrets as described above. Keep the administrator password in the private password manager. The existing machine's DPAPI values only work for the account that protected them.
 
 ### Reviewed native migrations
 
@@ -276,13 +297,6 @@ If both services are already running, open [Sign in](http://127.0.0.1:5174/login
 
 The client sends relative /api requests via Vite. It checks /api/auth/me before showing the dashboard. Sign in, reload to verify the session, then use Profile menu → Sign out. Opening /dashboard again should redirect to /login. Theme choice persists across sessions. Sign-out revokes all sessions for this owner.
 
-To include the Chrome browser test, install the client dependencies and Google Chrome, then run from the repository root after a Release build.
-
-```powershell
-$env:OPSBUNKER_PLAYWRIGHT = '1'
-try { dotnet test server -c Release --no-build } finally { Remove-Item Env:OPSBUNKER_PLAYWRIGHT }
-```
-
-The browser test uses a disposable test account, loopback Kestrel and a separate Vite process on port 5197. The design-only preview.mjs script uses a synthetic profile for screenshots.
+The design-only preview.mjs script uses a synthetic profile for screenshots.
 
 The Compose definition remains a separate local option on 5434. Its two input variables match the keys under `Compose` in the local appsettings.json. For later use on Windows, strip each `dpapi:` prefix, decrypt with `ConvertTo-SecureString` and supply the values only in that process environment. Clear both variables when done. A fresh optional Compose setup needs distinct generated credentials. Neither value is needed for the native installation. Its network creation stalled on this machine. Do not switch the active development connection to it or mix the two database stores. The Docker initialization script alone does not provision the migrated Identity schema. Follow AGENTS.md before any Docker work. Never tear down, prune, restart Docker Desktop or alter unrelated resources.
