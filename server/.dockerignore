@@ -1,0 +1,10 @@
+**
+!OpsBunker.API/
+!OpsBunker.API/**/
+!OpsBunker.API/**/*.cs
+!OpsBunker.API/OpsBunker.API.csproj
+!OpsBunker.API/packages.lock.json
+!OpsBunker.API/appsettings.json
+**/bin/
+**/obj/
+**/logs/

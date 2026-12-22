@@ -39,7 +39,14 @@ async function request(
     if (!csrf?.requestToken) throw new ApiError(502);
     headers.set("X-CSRF-TOKEN", csrf.requestToken);
   }
-  const timeout = AbortSignal.timeout(download ? 120000 : 12000);
+  // A sleeping free-tier service can take a minute to answer the first session probe.
+  const timeout = AbortSignal.timeout(
+    download
+      ? 120000
+      : import.meta.env.PROD && path === "/api/auth/me"
+        ? 90000
+        : 12000,
+  );
   const response = await fetch(path, {
     method,
     headers,

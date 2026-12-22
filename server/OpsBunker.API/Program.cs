@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.HttpOverrides;
 using Npgsql;
 using OpsBunker.API.Configuration;
 using Scalar.AspNetCore;
@@ -36,6 +37,22 @@ static async Task RunAsync(string[] args)
     var initializeOwner = args is ["owner", "init"];
     var restore = args is ["restore", ..];
     var builder = WebApplication.CreateBuilder(initializeOwner || restore ? [] : args);
+    var render = builder.Environment.IsProduction() && builder.Configuration["RENDER"] == "true";
+    if (render)
+    {
+        var port = builder.Configuration.GetValue("PORT", 10000);
+        if (port is < 1 or > 65535) throw new InvalidOperationException("Invalid Render port.");
+        builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+        builder.Services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            // Only trust the nearest internal load balancer, never arbitrary public senders.
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            options.ForwardLimit = 1;
+            options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("10.0.0.0/8"));
+            options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("172.16.0.0/12"));
+            options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("192.168.0.0/16"));
+        });
+    }
     builder.AddApiLogging();
     var connection = DatabaseSettings.Connection(builder.Configuration, builder.Environment.IsDevelopment());
     builder.Services.AddControllersWithViews(options =>
@@ -88,6 +105,7 @@ static async Task RunAsync(string[] args)
 
     app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("Application started"));
     app.Lifetime.ApplicationStopping.Register(() => app.Logger.LogInformation("Application stopping"));
+    if (render) app.UseForwardedHeaders();
     app.UseApiRequestLogging();
     app.Use(async (context, next) =>
     {

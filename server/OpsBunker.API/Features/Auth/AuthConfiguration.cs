@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
@@ -12,7 +13,16 @@ public static class AuthConfiguration
     {
         var services = builder.Services;
         var local = builder.Environment.IsDevelopment();
-        services.AddDataProtection().SetApplicationName("OpsBunker-" + builder.Environment.EnvironmentName);
+        var protection = services.AddDataProtection().SetApplicationName("OpsBunker-" + builder.Environment.EnvironmentName);
+        if (builder.Environment.IsProduction() && builder.Configuration["RENDER"] == "true")
+        {
+            // Store only wrapped keys in PostgreSQL. Keep the wrapping certificate in Render secrets.
+            var encoded = builder.Configuration.GetRequiredSection("DataProtection:Certificate").Value!;
+            var certificate = X509CertificateLoader.LoadPkcs12(
+                Convert.FromBase64String(encoded), null, X509KeyStorageFlags.EphemeralKeySet);
+            if (!certificate.HasPrivateKey) throw new InvalidOperationException("Missing private key.");
+            protection.PersistKeysToDbContext<OpsBunkerDbContext>().ProtectKeysWithCertificate(certificate);
+        }
         services.AddScoped<OwnerCommand>();
         services.AddIdentity<ApplicationUser, IdentityRole<Guid>>()
             .AddEntityFrameworkStores<OpsBunkerDbContext>();
