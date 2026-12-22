@@ -22,10 +22,15 @@ public static class ExportSafety
         if (Credential.IsMatch(text)) throw new UnsafeExportException();
     }
 
-    private sealed class CheckedString : JsonConverter<string>
+    internal sealed class CheckedString : JsonConverter<string>
     {
         public override string? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
-            => throw new NotSupportedException();
+        {
+            var text = reader.GetString() ?? throw new JsonException();
+            if (text.Contains('\0')) throw new JsonException();
+            CheckText(text);
+            return text;
+        }
 
         public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
         {
@@ -40,15 +45,17 @@ public static class ExportSafety
         Converters = { new CheckedString() }
     };
 
+    internal static void CheckUrl(string? url)
+    {
+        if (url is null) return;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+            throw new UnsafeExportException();
+    }
+
     public static byte[] JsonBytes(PrivateExport backup)
     {
-        foreach (var reference in backup.EvidenceReferences)
-        {
-            if (reference.Url is not { } url) continue;
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
-                uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
-                throw new UnsafeExportException();
-        }
+        foreach (var reference in backup.EvidenceReferences) CheckUrl(reference.Url);
         return JsonSerializer.SerializeToUtf8Bytes(backup, Options);
     }
 }

@@ -25,7 +25,7 @@ public sealed class ExportQuery : IValidatableObject
 }
 
 // Stable, explicit export contract. Never serialize EF entities, Identity or configuration.
-public sealed record ExportPreferences(string TimeZone, string? Theme);
+public sealed record ExportPreferences(string TimeZone, string? Theme, int[]? WorkingDays = null);
 public sealed record ExportScope(DateOnly? From, DateOnly? To, Guid? ProjectId)
 {
     public bool IsFullBackup => From is null && To is null && ProjectId is null;
@@ -42,7 +42,10 @@ public sealed record ExportEvidence(Guid Id, Guid WorkEntryId, string Type, stri
 public sealed record PrivateExport(int SchemaVersion, DateTimeOffset ExportedAt, ExportScope Scope,
     ExportPreferences Preferences, IReadOnlyList<ProjectResponse> Projects, IReadOnlyList<ExportEntry> WorkEntries,
     IReadOnlyList<ExportTag> Tags, IReadOnlyList<ExportLink> WorkEntryTags,
-    IReadOnlyList<ExportEvidence> EvidenceReferences);
+    IReadOnlyList<ExportEvidence> EvidenceReferences)
+{
+    public const int CurrentVersion = 1;
+}
 
 public sealed record ProfessionalEntry(Guid Id, Guid ProjectId, string ProjectName, DateOnly WorkDate,
     string Title, int MinutesSpent, string? Outcome, string? Impact, string? Learnings, string[] Tags);

@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError, errorMessage } from "./lib/api";
 import { day } from "./data";
+import { useAuth } from "./auth/AuthContext";
 import {
   statusLabel,
   statuses,
@@ -42,7 +43,10 @@ export function ProjectDialog({
   const [title, confirm] = copy[action.kind];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [start, setStart] = useState(p?.startDate ?? day());
+  const { owner } = useAuth();
+  const [start, setStart] = useState(
+    () => p?.startDate ?? day(0, owner?.timeZone),
+  );
   async function submit(form: HTMLFormElement) {
     if (busy) return;
     const method = (

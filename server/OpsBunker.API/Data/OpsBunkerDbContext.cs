@@ -6,6 +6,7 @@ using OpsBunker.API.Features.Projects;
 using OpsBunker.API.Features.Entries;
 using OpsBunker.API.Features.Evidence;
 using OpsBunker.API.Features.Tags;
+using OpsBunker.API.Features.Settings;
 
 namespace OpsBunker.API.Data;
 
@@ -13,6 +14,7 @@ public sealed class OpsBunkerDbContext(DbContextOptions<OpsBunkerDbContext> opti
     : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>(options)
 {
     public DbSet<Project> Projects => Set<Project>();
+    public DbSet<UserSettings> UserSettings => Set<UserSettings>();
     public DbSet<WorkEntry> WorkEntries => Set<WorkEntry>();
     public DbSet<Tag> Tags => Set<Tag>();
     public DbSet<WorkEntryTag> WorkEntryTags => Set<WorkEntryTag>();
@@ -22,6 +24,7 @@ public sealed class OpsBunkerDbContext(DbContextOptions<OpsBunkerDbContext> opti
     {
         base.OnModelCreating(model);
         model.ApplyConfiguration(new ProjectConfiguration());
+        model.ApplyConfiguration(new UserSettingsConfiguration());
         model.ApplyConfiguration(new WorkEntryConfiguration());
         model.ApplyConfiguration(new TagConfiguration());
         model.ApplyConfiguration(new WorkEntryTagConfiguration());

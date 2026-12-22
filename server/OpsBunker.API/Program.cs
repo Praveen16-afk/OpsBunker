@@ -5,6 +5,8 @@ using OpsBunker.API.Configuration;
 using Scalar.AspNetCore;
 using OpsBunker.API.Data;
 using OpsBunker.API.Features.Auth;
+using OpsBunker.API.Features.Settings;
+using OpsBunker.API.Features.Backup;
 using OpsBunker.API.Features.Dashboard;
 using OpsBunker.API.Features.Projects;
 using OpsBunker.API.Features.Reports;
@@ -31,12 +33,14 @@ catch (Exception error) when (error is not HostAbortedException)
 static async Task RunAsync(string[] args)
 {
     var initializeOwner = args is ["owner", "init"];
-    var builder = WebApplication.CreateBuilder(initializeOwner ? [] : args);
+    var restore = args is ["restore", ..];
+    var builder = WebApplication.CreateBuilder(initializeOwner || restore ? [] : args);
     builder.AddApiLogging();
     var connection = DatabaseSettings.Connection(builder.Configuration, builder.Environment.IsDevelopment());
     builder.Services.AddControllersWithViews(options =>
         options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
     builder.AddOwnerAuthentication();
+    builder.Services.AddScoped<SettingsService>();
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddScoped<DashboardService>();
     builder.Services.AddScoped<ReportService>();
@@ -52,8 +56,18 @@ static async Task RunAsync(string[] args)
     builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
         context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
     builder.Services.AddDbContext<OpsBunkerDbContext>(options => options.UseNpgsql(connection));
+    if (restore) builder.Services.AddScoped<RestoreCommand>();
 
     var app = builder.Build();
+    if (restore)
+    {
+        await using var host = app;
+        await using var scope = host.Services.CreateAsyncScope();
+        var terminal = Console.IsInputRedirected || Console.IsOutputRedirected ? null : Console.In;
+        Environment.ExitCode = await scope.ServiceProvider.GetRequiredService<RestoreCommand>()
+            .RunAsync(args, terminal, Console.Out, CancellationToken.None);
+        return;
+    }
     if (initializeOwner)
     {
         try

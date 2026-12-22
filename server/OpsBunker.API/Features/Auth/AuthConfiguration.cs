@@ -70,6 +70,7 @@ public static class AuthConfiguration
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.AddPolicy("login", context => Limit(context, 10));
+            options.AddPolicy("password", context => Limit(context, 5));
             options.AddPolicy("auth", context => Limit(context, 120));
         });
     }

@@ -456,6 +456,42 @@ namespace OpsBunker.API.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OpsBunker.API.Features.Settings.UserSettings", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Theme")
+                        .IsRequired()
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)");
+
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.PrimitiveCollection<int[]>("WorkingDays")
+                        .IsRequired()
+                        .HasColumnType("integer[]");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("UserSettings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Settings_Days", "cardinality(\"WorkingDays\") BETWEEN 1 AND 7 AND \"WorkingDays\" <@ ARRAY[1,2,3,4,5,6,7]");
+
+                            t.HasCheckConstraint("CK_Settings_Theme", "\"Theme\" IN ('dark','light','system')");
+                        });
+                });
+
             modelBuilder.Entity("OpsBunker.API.Features.Tags.Tag", b =>
                 {
                     b.Property<Guid>("Id")
@@ -593,6 +629,15 @@ namespace OpsBunker.API.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("OpsBunker.API.Features.Settings.UserSettings", b =>
+                {
+                    b.HasOne("OpsBunker.API.Features.Auth.ApplicationUser", null)
+                        .WithOne("Settings")
+                        .HasForeignKey("OpsBunker.API.Features.Settings.UserSettings", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("OpsBunker.API.Features.Tags.Tag", b =>
                 {
                     b.HasOne("OpsBunker.API.Features.Auth.ApplicationUser", null)
@@ -619,6 +664,11 @@ namespace OpsBunker.API.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Tag");
+                });
+
+            modelBuilder.Entity("OpsBunker.API.Features.Auth.ApplicationUser", b =>
+                {
+                    b.Navigation("Settings");
                 });
 
             modelBuilder.Entity("OpsBunker.API.Features.Entries.WorkEntry", b =>

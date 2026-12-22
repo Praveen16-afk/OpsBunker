@@ -11,7 +11,7 @@ public sealed class DashboardService(OpsBunkerDbContext db, TimeProvider clock)
         var profile = await db.Users.Where(u => u.Id == owner)
             .Select(u => new
             {
-                u.TimeZone,
+                TimeZone = u.Settings != null ? u.Settings.TimeZone : u.TimeZone,
                 Active = db.Projects.Count(p => p.UserId == u.Id && p.Status == ProjectStatus.Active)
             }).SingleOrDefaultAsync(ct);
         var today = ReportingCalendar.Today(clock, profile?.TimeZone);
@@ -61,8 +61,8 @@ public sealed class DashboardService(OpsBunkerDbContext db, TimeProvider clock)
 
     public async Task<WeeklyActivity> ActivityAsync(Guid owner, DateOnly? selected, CancellationToken ct)
     {
-        var date = selected ?? ReportingCalendar.Today(clock, await db.Users.Where(u => u.Id == owner)
-            .Select(u => u.TimeZone).SingleOrDefaultAsync(ct));
+        var calendar = await ReportingCalendar.ForOwnerAsync(db, owner, ct);
+        var date = selected ?? ReportingCalendar.Today(clock, calendar.TimeZone);
         var first = ReportingCalendar.Monday(date);
         var last = first.AddDays(6);
         var totals = await db.WorkEntries.Where(e => e.UserId == owner && e.WorkDate >= first && e.WorkDate <= last)
@@ -70,7 +70,8 @@ public sealed class DashboardService(OpsBunkerDbContext db, TimeProvider clock)
             .Select(g => new DailyActivity(g.Key, g.Sum(e => (long)e.MinutesSpent), g.Count()))
             .ToDictionaryAsync(row => row.Date, ct);
         var days = Enumerable.Range(0, 7).Select(first.AddDays)
-            .Select(day => totals.GetValueOrDefault(day) ?? new DailyActivity(day, 0, 0)).ToArray();
+            .Select(day => (totals.GetValueOrDefault(day) ?? new DailyActivity(day, 0, 0)) with
+                { IsWorkingDay = calendar.IsWorkingDay(day) }).ToArray();
         return new(first, last, days);
     }
 }

@@ -47,8 +47,10 @@ public sealed class ExportService(OpsBunkerDbContext db, TimeProvider clock)
         }
 
         if (query.Format != "json") throw new ArgumentException("Unknown format.", nameof(query));
-        var zone = await db.Users.Where(u => u.Id == owner).Select(u => u.TimeZone).SingleOrDefaultAsync(ct);
-        if (zone is null) return null;
+        var preferences = await db.Users.Where(u => u.Id == owner).Select(u => new ExportPreferences(
+            u.Settings != null ? u.Settings.TimeZone : u.TimeZone, u.Settings != null ? u.Settings.Theme : theme,
+            u.Settings != null ? u.Settings.WorkingDays : null)).SingleOrDefaultAsync(ct);
+        if (preferences is null) return null;
         var scope = new ExportScope(query.From, query.To, query.ProjectId);
         if (query.From.HasValue || query.To.HasValue)
             projects = projects.Where(p => entries.Any(e => e.ProjectId == p.Id));
@@ -57,7 +59,7 @@ public sealed class ExportService(OpsBunkerDbContext db, TimeProvider clock)
         var tags = db.Tags.Where(t => t.UserId == owner);
         if (!scope.IsFullBackup) tags = tags.Where(t => links.Any(l => l.TagId == t.Id));
 
-        var backup = new PrivateExport(1, now, scope, new(zone, theme),
+        var backup = new PrivateExport(PrivateExport.CurrentVersion, now, scope, preferences,
             await projects.OrderBy(p => p.Id).Select(p => new ProjectResponse(p.Id, p.Name, p.Description,
                 p.OrganizationAlias, p.StartDate, p.EndDate, p.Status, p.CreatedAt, p.UpdatedAt)).ToListAsync(ct),
             await entries.OrderBy(e => e.WorkDate).ThenBy(e => e.Id).Select(e => new ExportEntry(e.Id,

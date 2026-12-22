@@ -5,15 +5,32 @@ try {
   page.on("pageerror", (e) => console.log(e.message));
   page.setDefaultTimeout(4500);
   // Visual fixtures only. The auth.playwright test uses the actual Identity API.
+  const profile = {
+    id: "preview",
+    email: "praveen@example.invalid",
+    displayName: "Praveen",
+    timeZone: "Asia/Kolkata",
+    theme: "dark",
+    workingDays: [1, 2, 3, 4, 5],
+    updatedAt: "2026-12-21T00:00:00Z",
+  };
   await page.route("**/api/auth/me", (route) =>
-    route.fulfill({
-      json: {
-        id: "preview",
-        email: "praveen@example.invalid",
-        timeZone: "Asia/Kolkata",
-      },
-    }),
+    route.fulfill({ json: profile }),
   );
+  await page.route("**/api/auth/csrf", (route) =>
+    route.fulfill({ json: { requestToken: "preview" } }),
+  );
+  await page.route("**/api/settings", (route) => {
+    if (route.request().method() === "PUT")
+      Object.assign(profile, route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        ...profile,
+        userId: profile.id,
+        accountCreatedAt: profile.updatedAt,
+      },
+    });
+  });
   const project = {
     id: "12345678-1234-1234-1234-123456789abc",
     name: "Preview project",
@@ -62,6 +79,7 @@ try {
           date: "2026-12-" + (21 + i),
           minutes: 0,
           entryCount: 0,
+          isWorkingDay: i < 5,
         })),
       },
     }),

@@ -8,7 +8,8 @@ import {
   useLocation,
 } from "react-router-dom";
 import { LoaderCircle } from "lucide-react";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
+import { errorMessage } from "./lib/api";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { Login } from "./auth/Login";
 import { Button } from "@/components/ui/button";
@@ -32,9 +33,30 @@ function Loading({ message }: { message: string }) {
 
 function App() {
   const { pathname } = useLocation();
-  const [dark, setDark] = useState(localStorage.theme !== "light");
-  const toggle = () => setDark((value) => !value);
-  const { owner, checking, unavailable, retry } = useAuth();
+  const { owner, checking, unavailable, retry, savePreferences } = useAuth();
+  const [localTheme, setLocalTheme] = useState(
+    () => localStorage.theme || "dark",
+  );
+  const [systemDark, setSystemDark] = useState(
+    () => matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  const theme = owner?.theme ?? localTheme;
+  const dark = theme === "system" ? systemDark : theme !== "light";
+  useLayoutEffect(() => {
+    const query = matchMedia("(prefers-color-scheme: dark)");
+    const sync = () => setSystemDark(query.matches);
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+  async function toggle() {
+    const next = dark ? "light" : "dark";
+    if (!owner) return setLocalTheme(next);
+    try {
+      await savePreferences({ ...owner, theme: next });
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
   useLayoutEffect(() => {
     if (
       pathname.startsWith("/entries") ||
@@ -45,8 +67,11 @@ function App() {
   }, [pathname]);
   useLayoutEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
-    localStorage.theme = dark ? "dark" : "light";
-  }, [dark]);
+    if (!checking) {
+      localStorage.theme = theme;
+      setLocalTheme(theme);
+    }
+  }, [dark, theme, checking]);
   useLayoutEffect(() => {
     document.title =
       (checking

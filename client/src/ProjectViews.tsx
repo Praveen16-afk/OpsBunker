@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "./auth/AuthContext";
 import {
   Archive,
   ArrowRight,
@@ -72,9 +73,10 @@ function StatusBadge({ status }: { status: Project["status"] }) {
   );
 }
 
-function dateLabel(value: string) {
+function dateLabel(value: string, timeZone?: string) {
   const date = new Date(value.length === 10 ? value + "T12:00" : value);
   return date.toLocaleDateString("en-US", {
+    timeZone,
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -333,6 +335,7 @@ export function ProjectDetails({
   updated: (p: Project | null, id?: string) => void;
   viewEntries: (id: string) => void;
 }) {
+  const { owner } = useAuth();
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">(
     "loading",
   );
@@ -418,9 +421,9 @@ export function ProjectDetails({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-2">
               <CalendarDays size={14} />
-              Created {dateLabel(p.createdAt)}
+              Created {dateLabel(p.createdAt, owner?.timeZone)}
             </span>
-            <span>Updated {dateLabel(p.updatedAt)}</span>
+            <span>Updated {dateLabel(p.updatedAt, owner?.timeZone)}</span>
           </div>
         </section>
         <div className="grid gap-4">

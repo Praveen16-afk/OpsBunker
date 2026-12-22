@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using OpsBunker.API.Features.Settings;
 
 namespace OpsBunker.API.Features.Auth;
 
@@ -16,7 +17,8 @@ public sealed class LoginRequest
     public required string Password { get; init; }
 }
 
-public record OwnerResponse(Guid Id, string Email, string TimeZone);
+public record OwnerResponse(Guid Id, string Email, string TimeZone, string DisplayName, string Theme,
+    int[] WorkingDays, DateTimeOffset UpdatedAt);
 public record CsrfResponse(string RequestToken);
 
 [ApiController]
@@ -24,7 +26,7 @@ public record CsrfResponse(string RequestToken);
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [EnableRateLimiting("auth")]
 public sealed class AuthController(UserManager<ApplicationUser> users,
-    SignInManager<ApplicationUser> signIn, IAntiforgery antiforgery) : ControllerBase
+    SignInManager<ApplicationUser> signIn, IAntiforgery antiforgery, SettingsService settings) : ControllerBase
 {
     [AllowAnonymous, HttpGet("csrf")]
     public CsrfResponse Csrf() => new(antiforgery.GetAndStoreTokens(HttpContext).RequestToken!);
@@ -44,7 +46,7 @@ public sealed class AuthController(UserManager<ApplicationUser> users,
         {
             var result = await signIn.PasswordSignInAsync(owner, request.Password,
                 isPersistent: false, lockoutOnFailure: true);
-            if (result.Succeeded) return new OwnerResponse(owner.Id, owner.Email!, owner.TimeZone);
+            if (result.Succeeded) return await Profile(owner.Id);
         }
         else
         {
@@ -59,9 +61,15 @@ public sealed class AuthController(UserManager<ApplicationUser> users,
     [ProducesResponseType<ProblemDetails>(401)]
     public async Task<ActionResult<OwnerResponse>> Me()
     {
-        var owner = await users.GetUserAsync(User);
-        if (owner is null) return Unauthorized();
-        return new OwnerResponse(owner.Id, owner.Email!, owner.TimeZone);
+        if (!Guid.TryParse(users.GetUserId(User), out var id)) return Unauthorized();
+        return await Profile(id);
+    }
+
+    private async Task<ActionResult<OwnerResponse>> Profile(Guid id)
+    {
+        var p = await settings.GetAsync(id, HttpContext.RequestAborted);
+        if (p is null) return Unauthorized();
+        return new OwnerResponse(id, p.Email, p.TimeZone, p.DisplayName, p.Theme, p.WorkingDays, p.UpdatedAt);
     }
 
     [HttpPost("logout")]

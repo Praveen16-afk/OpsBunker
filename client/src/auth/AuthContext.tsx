@@ -10,7 +10,20 @@ import {
 import { api, ApiError, errorMessage, sessionExpired } from "@/lib/api";
 import { toast } from "sonner";
 
-type Owner = { id: string; email: string; timeZone: string };
+export type Theme = "dark" | "light" | "system";
+export type Preferences = {
+  displayName: string;
+  timeZone: string;
+  workingDays: number[];
+  theme: Theme;
+  updatedAt: string;
+};
+export type SettingsData = Preferences & {
+  userId: string;
+  email: string;
+  accountCreatedAt: string;
+};
+type Owner = Preferences & { id: string; email: string };
 type Auth = {
   owner: Owner | null;
   checking: boolean;
@@ -20,6 +33,7 @@ type Auth = {
   retry: () => void;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  savePreferences: (preferences: Preferences) => Promise<void>;
 };
 const AuthContext = createContext<Auth | null>(null);
 
@@ -145,6 +159,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function savePreferences({
+    displayName,
+    theme,
+    timeZone,
+    workingDays,
+    updatedAt,
+  }: Preferences) {
+    const saved = await api<SettingsData>("/api/settings", {
+      method: "PUT",
+      body: { displayName, theme, timeZone, workingDays, updatedAt },
+    });
+    pending.current?.abort();
+    setOwner((current) =>
+      current?.id === saved.userId ? { ...saved, id: saved.userId } : current,
+    );
+  }
+
   return (
     <AuthContext.Provider
       value={{
@@ -155,6 +186,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signingOut,
         login,
         logout,
+        savePreferences,
         retry: () => void check(!owner),
       }}
     >

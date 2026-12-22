@@ -16,5 +16,8 @@ public sealed record RecentEntry(Guid Id, Guid ProjectId, string Title, DateOnly
 public sealed record TechnologyUsage(string Name, int Uses);
 public sealed record ProjectTime(Guid ProjectId, string Name, int EntryCount, long Minutes);
 
-public sealed record DailyActivity(DateOnly Date, long Minutes, int EntryCount);
+public sealed record DailyActivity(DateOnly Date, long Minutes, int EntryCount)
+{
+    public bool IsWorkingDay { get; init; }
+}
 public sealed record WeeklyActivity(DateOnly WeekStart, DateOnly WeekEnd, IReadOnlyList<DailyActivity> Days);
