@@ -254,6 +254,7 @@ export default function Dashboard({
           close={() => setSearch(false)}
           canLog={canLog}
           quick={quick}
+          createProject={createProject}
         />
       )}
     </Shell>

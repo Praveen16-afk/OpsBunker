@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using OpsBunker.API.Features.Entries;
+using OpsBunker.API.Features.Evidence;
 using OpsBunker.API.Features.Export;
 using OpsBunker.API.Features.Projects;
 using OpsBunker.API.Features.Tags;
@@ -123,13 +124,11 @@ internal static class BackupReader
         var evidence = new HashSet<Guid>();
         foreach (var r in data.EvidenceReferences)
         {
-            if (r is null || r.Id == Guid.Empty || !evidence.Add(r.Id) || !entries.Contains(r.WorkEntryId) ||
-                string.IsNullOrWhiteSpace(r.Type) || r.Type.Length > 40 || string.IsNullOrWhiteSpace(r.Label) ||
-                r.Label.Length > 160 || r.Url?.Length > 2048 || r.Description?.Length > 2000 ||
-                r.ExternalReference?.Length > 256)
+            if (r is null || r.Id == Guid.Empty || !evidence.Add(r.Id) || !entries.Contains(r.WorkEntryId))
                 throw new RestoreRejected("Invalid, duplicate or orphaned evidence reference.");
             CheckTime(r.CreatedAt);
-            ExportSafety.CheckUrl(r.Url);
+            CheckRequest(new EvidenceRequest { Type = r.Type, Label = r.Label, Url = r.Url,
+                ExternalReference = r.ExternalReference, Description = r.Description, Permitted = true }, services);
         }
         return data;
     }
@@ -137,7 +136,7 @@ internal static class BackupReader
     private static void CheckRequest(object request, IServiceProvider services)
     {
         if (!Validator.TryValidateObject(request, new ValidationContext(request, services, null), null, true))
-            throw new RestoreRejected("A project or entry violates the current field limits or date and time rules.");
+            throw new RestoreRejected("A project, entry or evidence reference violates the current validation rules.");
     }
 
     private static void CheckTime(DateTimeOffset created, DateTimeOffset? updated = null)

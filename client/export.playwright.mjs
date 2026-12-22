@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { capture as capturePage } from "./verification.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -57,10 +58,13 @@ export async function checkExports({ page, button, checkWidth }) {
       md.includes("Example Outcome"),
   );
   assert.ok(md.includes("2026-04-06 to 2026-04-08"));
+  assert.ok(!md.includes("Release checklist"));
   assert.ok(
     !md.includes("Review build") && !md.includes("First project description"),
   );
   await nav("Settings").click();
+  await page.getByLabel("Display name").waitFor();
+  await capturePage(page, "settings");
   await button("Export JSON").click();
   await dialog.getByText("Full private backup").waitFor();
   assert.equal(await field("From").inputValue(), "");
@@ -76,9 +80,12 @@ export async function checkExports({ page, button, checkWidth }) {
   await page.setViewportSize({ width: 320, height: 700 });
   await capture("exporttiny");
   await dialog.getByRole("checkbox").check();
-  const backup = JSON.parse(await save(/^opsbunker-private-backup-.*\.json$/));
+  const text = await save(/^opsbunker-private-backup-.*\.json$/);
+  const backup = JSON.parse(text);
+  assert.equal(backup.evidenceReferences.length, 2);
+  await writeFile(process.env.OPSBUNKER_MVP_BACKUP, text, { flag: "wx" });
   assert.equal(backup.schemaVersion, 1);
-  assert.equal(backup.preferences.theme, "light");
+  assert.equal(backup.preferences.theme, "dark");
   assert.equal(backup.preferences.timeZone, "Asia/Kolkata");
   assert.ok(
     backup.workEntries.some(
@@ -89,6 +96,10 @@ export async function checkExports({ page, button, checkWidth }) {
   assert.equal(backup.workEntryTags.length, 3);
   assert.equal(backup.scope.isFullBackup, true);
   await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByLabel("Display name").fill("Demo Owner");
+  await button("Saturday").click();
+  await button("Save changes").click();
+  await page.getByText("Settings saved").waitFor();
   await nav("Reports").click();
   await page.getByRole("main").getByText("Example Outcome").waitFor();
 }

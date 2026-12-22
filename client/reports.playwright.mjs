@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { checkExports } from "./export.playwright.mjs";
+import { capture } from "./verification.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -29,6 +30,7 @@ export async function checkReports({ page, main, button, checkWidth }) {
       fullPage: true,
     });
 
+  await capture(page, "weekly");
   await checkExports({ page, button, checkWidth });
   // Capture the output without modifying the developer's OS clipboard.
   await page.evaluate(() =>
@@ -53,7 +55,7 @@ export async function checkReports({ page, main, button, checkWidth }) {
     "Example Learnings",
     "Example Next steps",
     "Example Blockers",
-    "Evidence references 0",
+    "Evidence references 2",
     "PostgreSQL",
     "Work entries 2",
   ]) {
@@ -82,6 +84,8 @@ export async function checkReports({ page, main, button, checkWidth }) {
   await button("Monthly").click();
   await main.getByText("April 2026", { exact: true }).waitFor();
   await main.getByText("Example Outcome").waitFor();
+  await main.locator(".metric").getByText("1h 35m", { exact: true }).waitFor();
+  await capture(page, "monthly");
   await button("Next period").click();
   await main.getByText("May 2026", { exact: true }).waitFor();
   await main.getByText("No work logged for this period").waitFor();

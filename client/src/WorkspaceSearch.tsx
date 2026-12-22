@@ -18,11 +18,13 @@ export function WorkspaceSearch({
   projects,
   close,
   quick,
+  createProject,
   canLog,
 }: {
   projects: Project[];
   close: () => void;
   quick: () => void;
+  createProject: () => void;
   canLog: boolean;
 }) {
   const navigate = useNavigate();
@@ -64,18 +66,32 @@ export function WorkspaceSearch({
           {!pending && !loading && !error && (
             <CommandEmpty>No results found.</CommandEmpty>
           )}
-          {matches(action) && (
+          {(matches(action) || matches("New project")) && (
             <CommandGroup heading="Actions">
-              <CommandItem
-                value="quick"
-                onSelect={() => {
-                  close();
-                  quick();
-                }}
-              >
-                <Plus />
-                {action}
-              </CommandItem>
+              {matches(action) && (
+                <CommandItem
+                  value="quick"
+                  onSelect={() => {
+                    close();
+                    quick();
+                  }}
+                >
+                  <Plus />
+                  {action}
+                </CommandItem>
+              )}
+              {canLog && matches("New project") && (
+                <CommandItem
+                  value="new-project"
+                  onSelect={() => {
+                    close();
+                    createProject();
+                  }}
+                >
+                  <Plus />
+                  New project
+                </CommandItem>
+              )}
             </CommandGroup>
           )}
           {(pending || loading) && (
