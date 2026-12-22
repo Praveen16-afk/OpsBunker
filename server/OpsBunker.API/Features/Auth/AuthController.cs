@@ -35,6 +35,7 @@ public sealed class AuthController(UserManager<ApplicationUser> users,
     [ProducesResponseType<ProblemDetails>(401)]
     [ProducesResponseType<ProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(429)]
+    [ProducesResponseType<ProblemDetails>(503)]
     public async Task<ActionResult<OwnerResponse>> Login(LoginRequest request,
         [FromHeader(Name = "X-CSRF-TOKEN"), Required] string csrfToken)
     {

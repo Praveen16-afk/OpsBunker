@@ -139,6 +139,8 @@ export function errorMessage(error: unknown) {
         return "You don’t have access to this workspace.";
       case 429:
         return "Too many requests. Wait a minute before trying again.";
+      case 503:
+        return "OpsBunker is temporarily unavailable. Please try again shortly.";
     }
   }
   return "Can’t reach OpsBunker. Check your connection and try again.";

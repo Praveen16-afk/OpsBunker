@@ -1,4 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Diagnostics;
+using Npgsql;
+using OpsBunker.API.Configuration;
 using Scalar.AspNetCore;
 using OpsBunker.API.Data;
 using OpsBunker.API.Features.Auth;
@@ -9,63 +12,101 @@ using OpsBunker.API.Features.Entries;
 using OpsBunker.API.Features.Export;
 using OpsBunker.API.Features.Tags;
 using Microsoft.AspNetCore.Mvc;
+using Serilog;
 
-var initializeOwner = args is ["owner", "init"];
-var builder = WebApplication.CreateBuilder(initializeOwner ? [] : args);
-var connection = DatabaseSettings.Connection(builder.Configuration, builder.Environment.IsDevelopment());
-builder.Services.AddControllersWithViews(options =>
-    options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
-builder.AddOwnerAuthentication();
-builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddScoped<DashboardService>();
-builder.Services.AddScoped<ReportService>();
-builder.Services.AddScoped<ExportService>();
-builder.Services.AddScoped<ProjectService>();
-builder.Services.AddOptions<EntryLimits>().BindConfiguration("EntryLimits")
-    .ValidateDataAnnotations().ValidateOnStart();
-builder.Services.AddScoped<EntryService>();
-builder.Services.AddScoped<TagService>();
-builder.Services.AddExceptionHandler<EntryExceptionHandler>();
-builder.Services.AddExceptionHandler<ProjectExceptionHandler>();
-builder.Services.AddOpenApi(options => options.AddSchemaTransformer<EntrySchemaTransformer>());
-builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
-    context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
-builder.Services.AddDbContext<OpsBunkerDbContext>(options => options.UseNpgsql(connection));
-
-var app = builder.Build();
-if (initializeOwner)
+try
 {
-    try
+    await RunAsync(args);
+}
+catch (Exception error) when (error is not HostAbortedException)
+{
+    // The configured logger may not exist yet. Never let the runtime print
+    // configuration or connection details from an unhandled startup failure.
+    using var fallback = new Serilog.LoggerConfiguration()
+        .WriteTo.Console(new SafeLogFormatter()).CreateLogger();
+    fallback.Fatal("Application host failed");
+    Environment.ExitCode = 1;
+}
+
+static async Task RunAsync(string[] args)
+{
+    var initializeOwner = args is ["owner", "init"];
+    var builder = WebApplication.CreateBuilder(initializeOwner ? [] : args);
+    builder.AddApiLogging();
+    var connection = DatabaseSettings.Connection(builder.Configuration, builder.Environment.IsDevelopment());
+    builder.Services.AddControllersWithViews(options =>
+        options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
+    builder.AddOwnerAuthentication();
+    builder.Services.AddSingleton(TimeProvider.System);
+    builder.Services.AddScoped<DashboardService>();
+    builder.Services.AddScoped<ReportService>();
+    builder.Services.AddScoped<ExportService>();
+    builder.Services.AddScoped<ProjectService>();
+    builder.Services.AddOptions<EntryLimits>().BindConfiguration("EntryLimits")
+        .ValidateDataAnnotations().ValidateOnStart();
+    builder.Services.AddScoped<EntryService>();
+    builder.Services.AddScoped<TagService>();
+    builder.Services.AddExceptionHandler<EntryExceptionHandler>();
+    builder.Services.AddExceptionHandler<ProjectExceptionHandler>();
+    builder.Services.AddOpenApi(options => options.AddSchemaTransformer<EntrySchemaTransformer>());
+    builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+        context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
+    builder.Services.AddDbContext<OpsBunkerDbContext>(options => options.UseNpgsql(connection));
+
+    var app = builder.Build();
+    if (initializeOwner)
     {
-        await using var scope = app.Services.CreateAsyncScope();
-        Environment.ExitCode = await scope.ServiceProvider.GetRequiredService<OwnerCommand>().RunAsync();
+        try
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            Environment.ExitCode = await scope.ServiceProvider.GetRequiredService<OwnerCommand>().RunAsync();
+        }
+        catch (Exception)
+        {
+            app.Logger.LogError("Owner initialization failed");
+            Environment.ExitCode = 1;
+        }
+        await app.DisposeAsync();
+        return;
     }
-    catch (Exception)
-    {
-        Console.Error.WriteLine("Initialization aborted. Check input limits, database configuration and migrations.");
-        Environment.ExitCode = 1;
-    }
-    return;
-}
 
-app.UseExceptionHandler(handler => handler.Run(context =>
-    Results.Problem(statusCode: 500, title: "Unexpected server error").ExecuteAsync(context)));
-app.UseStatusCodePages();
-if (!app.Environment.IsDevelopment())
-{
-    app.UseHsts();
-    app.UseHttpsRedirection();
+    app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("Application started"));
+    app.Lifetime.ApplicationStopping.Register(() => app.Logger.LogInformation("Application stopping"));
+    app.UseApiRequestLogging();
+    app.UseExceptionHandler(new ExceptionHandlerOptions
+    {
+        // The outer request logger records the final status and trace once, including handled conflicts.
+        SuppressDiagnosticsCallback = _ => true,
+        ExceptionHandler = context =>
+        {
+            // EF can wrap a transient PostgreSQL connection failure in an InvalidOperationException.
+            var failure = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+            for (var error = failure; error != null; error = error.InnerException)
+            {
+                if (error is NpgsqlException { IsTransient: true } and not PostgresException
+                    or PostgresException { SqlState: PostgresErrorCodes.CannotConnectNow or PostgresErrorCodes.TooManyConnections })
+                    return Results.Problem(statusCode: 503, title: "Service temporarily unavailable").ExecuteAsync(context);
+            }
+            return Results.Problem(statusCode: 500, title: "Unexpected server error").ExecuteAsync(context);
+        }
+    });
+    app.UseStatusCodePages();
+    if (!app.Environment.IsDevelopment())
+    {
+        app.UseHsts();
+        app.UseHttpsRedirection();
+    }
+    app.UseRouting();
+    app.UseRateLimiter();
+    app.UseAuthentication();
+    app.UseAuthorization();
+    if (app.Environment.IsDevelopment())
+    {
+        app.MapOpenApi();
+        app.MapScalarApiReference(options => options.DisableAgent());
+    }
+    app.MapControllers().RequireAuthorization();
+    await app.RunAsync();
 }
-app.UseRouting();
-app.UseRateLimiter();
-app.UseAuthentication();
-app.UseAuthorization();
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-    app.MapScalarApiReference(options => options.DisableAgent());
-}
-app.MapControllers().RequireAuthorization();
-await app.RunAsync();
 
 public partial class Program { }
