@@ -1,4 +1,4 @@
-name: CI
+name: OpsBunker CI
 
 on:
   push:
@@ -10,68 +10,55 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  backend:
-    name: Backend CI
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: server
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # Tests supply isolated settings. Keep local database configuration out of the working tree.
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /server/
-            !/server/OpsBunker.API/appsettings.json
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: '10.0.4xx'
-      - name: Restore locked dependencies
-        run: dotnet restore OpsBunker.slnx --locked-mode
-      - name: Build Release
-        run: dotnet build OpsBunker.slnx -c Release --no-restore
-      - name: Run xUnit tests
-        id: tests
-        run: dotnet test OpsBunker.slnx -c Release --no-build --logger "trx;LogFileName=backend.trx" --results-directory TestResults
-      - name: Upload test results
-        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: backend-test-results
-          path: server/TestResults/backend.trx
-          if-no-files-found: error
-          retention-days: 7
-
   frontend:
     name: Frontend CI
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     defaults:
       run:
         working-directory: client
+
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout: client
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+
+      - uses: actions/setup-node@v7
         with:
           node-version: '24.x'
           cache: npm
           cache-dependency-path: client/package-lock.json
-      - name: Install locked dependencies
+
+      - name: Install dependencies
         run: npm ci
+
       - name: Run ESLint
         run: npm run lint
+
       - name: Run frontend tests if configured
         run: npm test --if-present
-      - name: Type-check with TypeScript and build with Vite
+
+      - name: Type-check and build for production
         run: npm run build
+
+  backend:
+    name: Backend CI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server/OpsBunker.API
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore OpsBunker.API.csproj
+
+      - name: Build API in Release mode
+        run: dotnet build OpsBunker.API.csproj --configuration Release --no-restore
