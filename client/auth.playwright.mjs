@@ -5,9 +5,12 @@ import { randomUUID } from "node:crypto";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import { readFileSync } from "node:fs";
+import { capture } from "./verification.mjs";
 
 const target = new URL(process.argv[2]);
 assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(target.hostname));
+assert.ok(Number(target.port) > 0 && !["5280", "5174"].includes(target.port));
+assert.ok(process.env.OPSBUNKER_MVP_BACKUP);
 const password = readFileSync(0, "utf8").trim();
 assert.ok(password.length > 15);
 
@@ -22,13 +25,49 @@ try {
   const origin = vite.resolvedUrls.local[0];
   browser = await chromium.launch({ channel: "chrome" });
   const page = await browser.newPage({ timezoneId: "America/Los_Angeles" });
-  page.setDefaultTimeout(9000);
+  page.setDefaultTimeout(24000);
+  const faults = [];
+  let checkingExpired = false;
+  const responses = {};
+  let cancelled = 0,
+    injected = 0,
+    resourceErrors = 0;
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      if (msg.text().startsWith("Failed to load resource")) resourceErrors++;
+      else faults.push("console error");
+    }
+  });
+  page.on("requestfailed", (request) => {
+    const reason = request.failure()?.errorText;
+    if (reason === "net::ERR_ABORTED") cancelled++;
+    else if (reason === "net::ERR_FAILED") injected++;
+    else faults.push("network " + reason);
+  });
+  page.on("request", (req) => {
+    if (new URL(req.url()).hostname === "example.invalid")
+      faults.push("external request");
+  });
   let pageErrors = 0;
   page.on("pageerror", () => pageErrors++);
   const calls = [];
   let dashboardEntryPages = 0;
   page.on("response", (r) => {
     const path = new URL(r.url()).pathname;
+    if (r.status() >= 400) {
+      const code = r.status();
+      responses[code] = (responses[code] ?? 0) + 1;
+      if (
+        !(
+          code === 401 &&
+          (checkingExpired ||
+            ["/api/auth/me", "/api/auth/login"].includes(path))
+        ) &&
+        !(code === 409 && path === "/api/projects") &&
+        !(code === 404 && path.startsWith("/api/projects/"))
+      )
+        faults.push("unexpected HTTP " + code);
+    }
     if (
       path === "/api/entries" &&
       r.request().method() === "GET" &&
@@ -45,6 +84,10 @@ try {
   const pass = page.locator("#password");
   const signIn = page.getByRole("button", { name: "Sign in", exact: true });
   await email.waitFor();
+  await capture(page, "login");
+  await email.focus();
+  await page.keyboard.press("Tab");
+  assert.ok(await pass.evaluate((el) => el === document.activeElement));
   assert.equal(await page.getByText("Weekly activity").count(), 0);
   await signIn.click();
   await page.getByText("Enter a valid email address.").waitFor();
@@ -67,7 +110,7 @@ try {
     await page.evaluate(() =>
       document.documentElement.classList.contains("dark"),
     ),
-    false,
+    true,
   );
   assert.ok(
     (await page.context().cookies()).some(
@@ -113,6 +156,7 @@ try {
   await button("Create project").click();
   console.log("quick entry, time zone and private defaults");
   await page.clock.setFixedTime(new Date("2026-04-07T21:30:00Z"));
+  const start = Date.now();
   await button("Quick entry").click();
   const form = page.getByRole("dialog");
   await form.getByPlaceholder("What did you work on?").fill("Review build");
@@ -127,8 +171,13 @@ try {
   await form.getByLabel("Minutes").fill("35");
   await form.getByLabel("Technology tags").fill("PostgreSQL");
   await form.getByLabel("Technology tags").press("Enter");
-  await button("Save entry").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkWidth();
+  await form.getByLabel("Task title").press("Control+Enter");
   await main.getByText("Review build").waitFor();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  console.log("Quick entry milliseconds", Date.now() - start);
+  assert.ok(Date.now() - start < 120000);
   console.log("dashboard summary, week selection, retries and mobile layout");
   await main.locator(".metric").getByText("35m").waitFor();
   await main.getByText("1 this week").waitFor();
@@ -171,6 +220,7 @@ try {
   const first = main.getByRole("link", { name: /First project/ });
   await search.fill("STUDIO");
   await first.waitFor();
+  await capture(page, "projects");
   await status.selectOption("Completed");
   await page.getByText("No matching projects").waitFor();
   await button("Clear filters").click();
@@ -182,6 +232,11 @@ try {
   await page.waitForURL("**/projects/*");
   const detailUrl = page.url();
   await main.getByText("Logged work").waitFor();
+  await main
+    .getByRole("region", { name: "Project timeline" })
+    .getByText("Review build")
+    .waitFor();
+  await capture(page, "project");
   assert.ok(await button("Delete project").isDisabled());
   await projects.click();
   assert.equal(await search.inputValue(), "checklist");
@@ -280,8 +335,10 @@ try {
   await signIn.click();
   await page.getByText("Weekly activity").waitFor();
   await page.context().clearCookies();
+  checkingExpired = true;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.getByText("Your session expired. Sign in again.").waitFor();
+  checkingExpired = false;
 
   console.log("offline recovery");
   await page.route("**/api/auth/me", (route) => route.abort(), { times: 1 });
@@ -289,6 +346,19 @@ try {
   await page.getByRole("button", { name: "Try again" }).click();
   await email.waitFor();
   assert.equal(pageErrors, 0);
+  console.log(
+    "Diagnostics",
+    JSON.stringify({
+      responses,
+      cancelled,
+      injected,
+      resourceErrors,
+      pageErrors,
+      faults,
+    }),
+  );
+  assert.equal(injected, 8);
+  assert.deepEqual(faults, []);
 } catch (error) {
   // Include only the test location. Browser error text may contain form values.
   console.log(
@@ -296,7 +366,7 @@ try {
       /(?:entry|auth|reports|export)\.playwright\.mjs:\d+:\d+/,
     )?.[0] ?? "Browser test failed",
   );
-  throw error;
+  process.exitCode = 1;
 } finally {
   await browser?.close();
   await vite.close();

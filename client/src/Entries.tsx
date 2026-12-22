@@ -21,6 +21,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { EntryFilters, filterNames } from "./EntryFilters";
+import { Evidence } from "./Evidence";
 import {
   Dialog,
   DialogContent,
@@ -378,7 +379,8 @@ function DeleteEntry({
         <DialogHeader>
           <DialogTitle>Delete entry?</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            “{entry.title}” will be permanently deleted. This cannot be undone.
+            “{entry.title}” and its evidence references will be permanently
+            deleted. This cannot be undone.
           </DialogDescription>
         </DialogHeader>
         {error && (
@@ -512,6 +514,7 @@ function EntryDetails({ entry, project }: { entry: Entry; project?: Project }) {
           </dl>
         </section>
       </div>
+      <Evidence entryId={entry.id} />
       {confirm && (
         <DeleteEntry
           entry={entry}

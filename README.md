@@ -62,7 +62,13 @@ Open the [dashboard](http://127.0.0.1:5174/dashboard) to review logged time and 
 
 - `GET /api/dashboard/overview` uses the owner's local date (Asia/Kolkata by default). Totals use work dates for today, the current Monday–Sunday week and the calendar month. The response includes all-time and current-week entry counts, active projects, evidence coverage, five recent entries, technology usage and all-time project totals. Historical time stays included when a project is archived.
 - `GET /api/dashboard/activity` returns seven daily minute and entry counts, including zero days. An optional date such as `?weekStart=2026-04-06` selects the week containing that date. Both endpoints require the owner session.
-- Each distinct technology on a task counts once. The chart shows each technology's share of tag uses. Evidence coverage is the percentage of all entries with at least one reference, rounded to two decimals. Empty workspaces show 0%. The Evidence shortcut opens the filtered list. Reference authoring and uploads remain unavailable.
+- Each distinct technology on a task counts once. The chart shows each technology's share of tag uses. Evidence coverage is the percentage of all entries with at least one reference, rounded to two decimals. Empty workspaces show 0%. The Evidence shortcut opens the filtered list.
+
+## Evidence references
+
+Choose **Add evidence reference** on a new entry to save a reference with the entry, or open an entry and choose **Add reference** as needed. Each reference requires permission and a label. Keep notes, IDs and links free of confidential details. The app displays links as text and never fetches them. Deleting an entry removes its references. File uploads remain disabled.
+
+Use authenticated `GET` (paginated) and `POST /api/entries/{id}/evidence`, or `DELETE /api/entries/{id}/evidence/{evidenceId}` to remove one reference. Writes require the CSRF header. Send `type` (PullRequest, Commit, Ticket, Documentation, Feedback or General), `label`, `permitted: true` and optional `url`, `externalReference`, `description`. The same object is accepted as `initialEvidence` on entry creation only. Use HTTPS URLs without credentials, query strings or fragments. Only confirm permission if your organization allows recording this information.
 
 ### Reports
 
@@ -295,7 +301,7 @@ GRANT SELECT, INSERT, UPDATE ON "UserSettings" TO opsbunker_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "Projects", "WorkEntries" TO opsbunker_app;
 GRANT SELECT, INSERT ON "Tags" TO opsbunker_app;
 GRANT SELECT, INSERT, DELETE ON "WorkEntryTags" TO opsbunker_app;
-GRANT SELECT ON "EvidenceReferences" TO opsbunker_app;
+GRANT SELECT, INSERT, DELETE ON "EvidenceReferences" TO opsbunker_app;
 SELECT "MigrationId" FROM "__EFMigrationsHistory";
 '@ | psql @target
     if ($LASTEXITCODE -ne 0) { throw 'Check permissions.' }
@@ -332,11 +338,10 @@ Dry-run uses a read-only transaction. It validates the schema, supported enum na
 
 1. Use an independently provisioned local OpsBunker installation with current migrations and [one initialized owner](#create-your-owner-once). Keep the source intact. **Never clear a working installation to make a restore fit.** The destination must have zero projects, entries, tags, links and evidence references. Even unused tags block the operation.
 2. Confirm the destination using [the native cluster check](#verify-the-native-cluster) for native PostgreSQL, then repeat the dry-run there. Keep other writers offline during recovery. Review the target, timestamp and counts.
-3. The documented PostgreSQL 17/18 runtime grants need temporary additions for exclusive writer coordination and evidence insertion. As the administrator of the **verified recovery database only**, record existing grants. For the baseline grants documented here, run the following SQL in that database. Keep the CLI on its restricted application role. See [PostgreSQL table lock privileges](https://www.postgresql.org/docs/18/sql-lock.html).
+3. The documented PostgreSQL 17/18 runtime grants need temporary additions for exclusive writer coordination. As the administrator of the **verified recovery database only**, record existing grants. For the baseline grants documented here, run the following SQL in that database. Keep the CLI on its restricted application role. See [PostgreSQL table lock privileges](https://www.postgresql.org/docs/18/sql-lock.html).
 
 ```sql
 GRANT MAINTAIN ON public."Tags", public."WorkEntryTags", public."EvidenceReferences" TO opsbunker_app;
-GRANT INSERT ON public."EvidenceReferences" TO opsbunker_app;
 ```
 
 4. Use an interactive terminal. The apply command validates again, holds the validated data in memory and asks you to type **RESTORE opsbunker_db** exactly. Press Enter to cancel. Redirected input or output cannot confirm a write.
@@ -349,7 +354,6 @@ dotnet run --project server/OpsBunker.API -c Release --no-build -- restore --app
 6. **After success, cancellation or failure**, remove only the permissions added in step 3. For the documented baseline use the SQL below on the same verified target.
 
 ```sql
-REVOKE INSERT ON public."EvidenceReferences" FROM opsbunker_app;
 REVOKE MAINTAIN ON public."Tags", public."WorkEntryTags", public."EvidenceReferences" FROM opsbunker_app;
 ```
 

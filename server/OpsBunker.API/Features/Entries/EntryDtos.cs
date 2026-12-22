@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using OpsBunker.API.Features.Tags;
+using OpsBunker.API.Features.Evidence;
 
 namespace OpsBunker.API.Features.Entries;
 
@@ -39,6 +40,7 @@ public sealed record EntryRequest : IValidatableObject
     public string? NextSteps { get; init; }
     public EntrySensitivity Sensitivity { get; init; } = EntrySensitivity.Private;
     [Required] public string[] Tags { get; init; } = [];
+    public EvidenceRequest? InitialEvidence { get; init; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {

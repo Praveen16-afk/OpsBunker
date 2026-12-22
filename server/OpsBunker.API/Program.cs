@@ -11,6 +11,7 @@ using OpsBunker.API.Features.Dashboard;
 using OpsBunker.API.Features.Projects;
 using OpsBunker.API.Features.Reports;
 using OpsBunker.API.Features.Entries;
+using OpsBunker.API.Features.Evidence;
 using OpsBunker.API.Features.Export;
 using OpsBunker.API.Features.Tags;
 using Microsoft.AspNetCore.Mvc;
@@ -49,6 +50,7 @@ static async Task RunAsync(string[] args)
     builder.Services.AddOptions<EntryLimits>().BindConfiguration("EntryLimits")
         .ValidateDataAnnotations().ValidateOnStart();
     builder.Services.AddScoped<EntryService>();
+    builder.Services.AddScoped<EvidenceService>();
     builder.Services.AddScoped<TagService>();
     builder.Services.AddExceptionHandler<EntryExceptionHandler>();
     builder.Services.AddExceptionHandler<ProjectExceptionHandler>();
@@ -87,6 +89,22 @@ static async Task RunAsync(string[] args)
     app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("Application started"));
     app.Lifetime.ApplicationStopping.Register(() => app.Logger.LogInformation("Application stopping"));
     app.UseApiRequestLogging();
+    app.Use(async (context, next) =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.OnStarting(() =>
+            {
+                var headers = context.Response.Headers;
+                headers.CacheControl = "private, no-store";
+                headers.XContentTypeOptions = "nosniff";
+                headers["Referrer-Policy"] = "no-referrer";
+                headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+                return Task.CompletedTask;
+            });
+        }
+        await next();
+    });
     app.UseExceptionHandler(new ExceptionHandlerOptions
     {
         // The outer request logger records the final status and trace once, including handled conflicts.
@@ -109,6 +127,16 @@ static async Task RunAsync(string[] args)
     {
         app.UseHsts();
         app.UseHttpsRedirection();
+        // A host without an HTTPS redirect port must never serve the API in cleartext.
+        app.Use(async (context, next) =>
+        {
+            if (!context.Request.IsHttps)
+            {
+                await Results.Problem(statusCode: 400, title: "HTTPS required.").ExecuteAsync(context);
+                return;
+            }
+            await next();
+        });
     }
     app.UseRouting();
     app.UseRateLimiter();

@@ -37,7 +37,7 @@ public sealed class EntriesController(EntryService entries) : ControllerBase
     public async Task<ActionResult<EntryResponse>> Get(Guid id, CancellationToken ct) =>
         await entries.GetAsync(Owner, id, ct) is { } item ? Ok(item) : NotFound();
 
-    [HttpPost, EndpointSummary("Log an entry and create or reuse tags by name")]
+    [HttpPost, RequestSizeLimit(1048576), EndpointSummary("Log an entry and create or reuse tags by name")]
     [EndpointDescription("Use YYYY-MM-DD for workDate and 1–1440 integer minutes. Sensitivity defaults to Private. ShareableSanitized does not grant access.")]
     [ProducesResponseType<EntryResponse>(201)]
     [ProducesResponseType<ProblemDetails>(409)]
@@ -48,12 +48,19 @@ public sealed class EntriesController(EntryService entries) : ControllerBase
         return item is null ? NotFound() : CreatedAtAction(nameof(Get), new { item.Id }, item);
     }
 
-    [HttpPut("{id:guid}"), EndpointSummary("Replace an entry and its tags. Omitted tags clear the links.")]
+    [HttpPut("{id:guid}"), RequestSizeLimit(1048576), EndpointSummary("Replace an entry and its tags. Omitted tags clear the links.")]
     [ProducesResponseType<EntryResponse>(200)]
     [ProducesResponseType<ProblemDetails>(409)]
     public async Task<ActionResult<EntryResponse>> Update(Guid id, EntryRequest request,
-        [FromHeader(Name = "X-CSRF-TOKEN"), Required] string csrfToken, CancellationToken ct) =>
-        await entries.SaveAsync(Owner, id, request, ct) is { } item ? Ok(item) : NotFound();
+        [FromHeader(Name = "X-CSRF-TOKEN"), Required] string csrfToken, CancellationToken ct)
+    {
+        if (request.InitialEvidence is not null)
+        {
+            ModelState.AddModelError(nameof(request.InitialEvidence), "Add references using the evidence endpoint.");
+            return ValidationProblem(ModelState);
+        }
+        return await entries.SaveAsync(Owner, id, request, ct) is { } item ? Ok(item) : NotFound();
+    }
 
     [HttpDelete("{id:guid}"), EndpointSummary("Delete an entry and its links, preserving reusable tags")]
     [ProducesResponseType(204)]

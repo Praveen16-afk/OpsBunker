@@ -17,6 +17,8 @@ public static class ExportSafety
         @"|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
 
+    internal static bool ContainsCredential(string text) => Credential.IsMatch(text);
+
     public static void CheckText(string text)
     {
         if (Credential.IsMatch(text)) throw new UnsafeExportException();
@@ -45,12 +47,15 @@ public static class ExportSafety
         Converters = { new CheckedString() }
     };
 
+    internal static bool IsSafeUrl(string? url) => url is null ||
+        (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
+         uri.IsWellFormedOriginalString() && uri.UserInfo.Length == 0 &&
+         uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
+         !url.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || c == '\\'));
+
     internal static void CheckUrl(string? url)
     {
-        if (url is null) return;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
-            uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
-            throw new UnsafeExportException();
+        if (!IsSafeUrl(url)) throw new UnsafeExportException();
     }
 
     public static byte[] JsonBytes(PrivateExport backup)

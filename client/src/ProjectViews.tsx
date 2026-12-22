@@ -29,7 +29,8 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { api, ApiError, errorMessage } from "./lib/api";
-import { duration } from "./data";
+import { duration, type Entry } from "./data";
+import { useRead, type Page } from "./entryApi";
 import type { ProjectTime } from "./dashboardApi";
 import {
   projectColor,
@@ -153,7 +154,7 @@ export function ProjectList({
           field?.toLowerCase().includes(term),
         )),
   );
-  const linked = new Set(distribution.map((e) => e.projectId));
+  const linked = new Map(distribution.map((e) => [e.projectId, e]));
   return (
     <>
       <div className="welcome">
@@ -263,6 +264,13 @@ export function ProjectList({
                     <ProjectIcon id={p.id} />
                     <div className="min-w-0">
                       <div className="truncate font-medium">{p.name}</div>
+                      <small className="block">
+                        {linked.get(p.id)?.entryCount ?? 0}{" "}
+                        {linked.get(p.id)?.entryCount === 1
+                          ? "entry"
+                          : "entries"}{" "}
+                        · {duration(linked.get(p.id)?.minutes ?? 0)}
+                      </small>
                       {(p.organizationAlias || p.description) && (
                         <small className="truncate">
                           {p.organizationAlias || p.description}
@@ -477,6 +485,44 @@ export function ProjectDetails({
           </div>
         </div>
       </div>
+      {count > 0 && <ProjectTimeline id={p.id} />}
     </>
+  );
+}
+
+function ProjectTimeline({ id }: { id: string }) {
+  const { data, error, retry } = useRead<Page<Entry>>(
+    `/api/projects/${id}/entries?pageSize=5`,
+  );
+  return (
+    <section className="panel divide-y text-sm" aria-label="Project timeline">
+      <h2 className="px-5 py-4">Recent work</h2>
+      {error ? (
+        <div className="p-5" role="alert">
+          {error}{" "}
+          <Button variant="outline" onClick={retry}>
+            Retry
+          </Button>
+        </div>
+      ) : !data ? (
+        <p className="p-5" role="status">
+          Loading entries…
+        </p>
+      ) : (
+        data.items.map((e) => (
+          <Link
+            key={e.id}
+            to={"/entries/" + e.id}
+            className="flex items-center gap-3 px-5 py-3 hover:bg-accent/50"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{e.title}</span>
+              <small>{e.workDate}</small>
+            </span>
+            <span className="font-mono">{duration(e.minutesSpent)}</span>
+          </Link>
+        ))
+      )}
+    </section>
   );
 }

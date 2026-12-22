@@ -25,7 +25,7 @@ public sealed class ProjectsController(ProjectService projects) : ControllerBase
     public async Task<ActionResult<ProjectResponse>> Get(Guid id, CancellationToken ct) =>
         Result(await projects.GetAsync(Owner, id, ct));
 
-    [HttpPost, EndpointSummary("Create a project with a unique name")]
+    [HttpPost, RequestSizeLimit(32768), EndpointSummary("Create a project with a unique name")]
     [ProducesResponseType<ProjectResponse>(201)]
     [ProducesResponseType<ProblemDetails>(409)]
     public async Task<ActionResult<ProjectResponse>> Create(ProjectRequest request,
@@ -35,7 +35,7 @@ public sealed class ProjectsController(ProjectService projects) : ControllerBase
         return CreatedAtAction(nameof(Get), new { result.Id }, result);
     }
 
-    [HttpPut("{id:guid}"), EndpointSummary("Replace project details, including status")]
+    [HttpPut("{id:guid}"), RequestSizeLimit(32768), EndpointSummary("Replace project details, including status")]
     [ProducesResponseType<ProjectResponse>(200)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]

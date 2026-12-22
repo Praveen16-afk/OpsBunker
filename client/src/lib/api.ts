@@ -64,7 +64,7 @@ async function request(
       const message = errors.find(
         (e): e is string =>
           typeof e === "string" &&
-          /^(Maximum length|Supply at most|Use nonblank|Use a finite|Use a valid)/.test(
+          /^(Maximum length|Supply at most|Use nonblank|Use a finite|Use a valid|Use only permitted references)/.test(
             e,
           ),
       );

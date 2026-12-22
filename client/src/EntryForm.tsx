@@ -20,6 +20,7 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { api } from "./lib/api";
+import { ReferenceFields, referenceFields } from "./Evidence";
 import { useAuth } from "./auth/AuthContext";
 import {
   categories,
@@ -188,6 +189,7 @@ export function EntryForm({
       new Date(workDate + "T00:00Z").getUTCDay() || 7,
     );
   const [tags, setTags] = useState(entry?.tags ?? []);
+  const [attach, setAttach] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -230,6 +232,7 @@ export function EntryForm({
       sensitivity,
       category: field("category") || null,
       tags: addTag(tags, draft),
+      initialEvidence: attach ? referenceFields(data) : undefined,
       ...Object.fromEntries(
         Object.keys(notes).map((key) => [key, field(key) || null]),
       ),
@@ -395,6 +398,21 @@ export function EntryForm({
           </div>
         </div>
         <div className="entry-notes">
+          {!entry && (
+            <div className="border-b py-3">
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full justify-between px-0"
+                aria-expanded={attach}
+                onClick={() => setAttach(!attach)}
+              >
+                {attach ? "Discard reference" : "Add evidence reference"}
+                {attach ? <X /> : <Plus />}
+              </Button>
+              {attach && <ReferenceFields />}
+            </div>
+          )}
           {(Object.keys(notes) as NoteKey[]).map((key) => (
             <details key={key} open={!!entry?.[key]} className="group">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-3 text-sm font-medium">

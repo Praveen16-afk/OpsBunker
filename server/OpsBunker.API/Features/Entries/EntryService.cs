@@ -100,6 +100,8 @@ public sealed class EntryService(OpsBunkerDbContext db, TagService tags)
                 Title = request.Title.Trim(), Description = request.Description.Trim()
             };
             db.WorkEntries.Add(entry);
+            if (request.InitialEvidence is { } reference)
+                db.EvidenceReferences.Add(reference.Create(owner, entry.Id));
         }
         else
         {
