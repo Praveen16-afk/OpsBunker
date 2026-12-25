@@ -62,3 +62,7 @@ jobs:
 
       - name: Build API in Release mode
         run: dotnet build OpsBunker.API.csproj --configuration Release --no-restore
+
+      - name: Verify the combined Render image
+        working-directory: .
+        run: docker buildx build --output=type=cacheonly .

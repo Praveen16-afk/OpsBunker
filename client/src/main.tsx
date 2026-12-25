@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BrowserRouter,
@@ -28,6 +28,23 @@ function Loading({ message }: { message: string }) {
       <LoaderCircle className="animate-spin text-violet-400" size={18} />
       {message}
     </div>
+  );
+}
+
+function SessionLoading() {
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWaiting(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <Loading
+      message={
+        waiting
+          ? "Connecting to OpsBunker… This can take a minute."
+          : "Checking session…"
+      }
+    />
   );
 }
 
@@ -91,7 +108,7 @@ function App() {
             : "Sign in") + " · OpsBunker";
   }, [owner, checking, unavailable, pathname]);
 
-  if (checking) return <Loading message="Checking session…" />;
+  if (checking) return <SessionLoading />;
   if (unavailable)
     return (
       <main className="min-h-dvh content-center justify-items-center text-center">

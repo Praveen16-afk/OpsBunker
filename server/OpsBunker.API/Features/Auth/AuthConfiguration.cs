@@ -21,7 +21,9 @@ public static class AuthConfiguration
             var certificate = X509CertificateLoader.LoadPkcs12(
                 Convert.FromBase64String(encoded), null, X509KeyStorageFlags.EphemeralKeySet);
             if (!certificate.HasPrivateKey) throw new InvalidOperationException("Missing private key.");
-            protection.PersistKeysToDbContext<OpsBunkerDbContext>().ProtectKeysWithCertificate(certificate);
+            protection.PersistKeysToDbContext<OpsBunkerDbContext>()
+                .ProtectKeysWithCertificate(certificate)
+                .UnprotectKeysWithAnyCertificate(certificate);
         }
         services.AddScoped<OwnerCommand>();
         services.AddIdentity<ApplicationUser, IdentityRole<Guid>>()
