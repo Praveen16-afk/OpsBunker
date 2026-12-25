@@ -12,12 +12,15 @@ public record HealthResponse(string Status);
 public sealed class HealthController(OpsBunkerDbContext db) : ControllerBase
 {
     [HttpGet]
+    [HttpGet("ready")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType<HealthResponse>(200)]
     [ProducesResponseType<ProblemDetails>(503)]
     public async Task<ActionResult<HealthResponse>> Get(CancellationToken cancellationToken)
     {
-        if (!await db.Database.CanConnectAsync(cancellationToken))
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(4));
+        if (!await db.Database.CanConnectAsync(deadline.Token))
             return Problem(statusCode: 503, title: "Service unavailable");
 
         return Ok(new HealthResponse("healthy"));

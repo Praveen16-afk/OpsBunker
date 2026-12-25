@@ -7,7 +7,7 @@ using OpsBunker.API.Data;
 namespace OpsBunker.API.Features.Auth;
 
 public sealed class OwnerCommand(UserManager<ApplicationUser> users, OpsBunkerDbContext db,
-    IHostEnvironment environment)
+    IHostEnvironment environment, IConfiguration configuration)
 {
     public async Task<int> RunAsync()
     {
@@ -26,6 +26,29 @@ public sealed class OwnerCommand(UserManager<ApplicationUser> users, OpsBunkerDb
                     AND ({target.Port}=5434 OR current_setting('cluster_name')='opsbunker_db') AS "Value"
                 """).SingleAsync();
             if (!verified) return Fail("OpsBunker database verification failed.");
+        }
+        else
+        {
+            var target = new NpgsqlConnectionStringBuilder(db.Database.GetConnectionString());
+            var expected = configuration["OwnerInit:ExpectedHost"];
+            if (!environment.IsProduction() || string.IsNullOrEmpty(expected) ||
+                !expected.EndsWith(".neon.tech", StringComparison.OrdinalIgnoreCase) ||
+                expected.Contains("-pooler.", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(target.Host, expected, StringComparison.OrdinalIgnoreCase) ||
+                target.Database != "opsbunker_prod" || target.Username != "opsbunker_app" ||
+                target.Port != 5432 || target.SslMode != SslMode.VerifyFull)
+                return Fail("Verify the direct OpsBunker production host, role and database before initialization.");
+
+            var verified = await db.Database.SqlQuery<bool>($"""
+                SELECT current_database()='opsbunker_prod' AND current_user='opsbunker_app'
+                    AND session_user=current_user AND current_schema()='public'
+                    AND (SELECT NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+                         FROM pg_roles WHERE rolname=current_user)
+                    AND to_regclass('public."DataProtectionKeys"') IS NOT NULL
+                    AND EXISTS (SELECT FROM pg_constraint WHERE conrelid=to_regclass('public."AspNetUsers"')
+                                AND conname='CK_OwnerSlot' AND convalidated) AS "Value"
+                """).SingleAsync();
+            if (!verified) return Fail("OpsBunker production database verification failed.");
         }
         if (await users.Users.AnyAsync())
             return Fail("An owner already exists.");

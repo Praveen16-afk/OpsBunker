@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.HttpOverrides;
 using Npgsql;
 using OpsBunker.API.Configuration;
 using Scalar.AspNetCore;
@@ -14,6 +15,7 @@ using OpsBunker.API.Features.Entries;
 using OpsBunker.API.Features.Evidence;
 using OpsBunker.API.Features.Export;
 using OpsBunker.API.Features.Tags;
+using OpsBunker.API.Features.Health;
 using Microsoft.AspNetCore.Mvc;
 using Serilog;
 
@@ -36,6 +38,31 @@ static async Task RunAsync(string[] args)
     var initializeOwner = args is ["owner", "init"];
     var restore = args is ["restore", ..];
     var builder = WebApplication.CreateBuilder(initializeOwner || restore ? [] : args);
+    var render = builder.Environment.IsProduction() && builder.Configuration["RENDER"] == "true";
+    var freeIngress = render && builder.Configuration.GetValue<bool>("ReverseProxy:RenderFreeIngress");
+    if (builder.Environment.IsProduction() && (render || builder.Configuration["PORT"] != null))
+    {
+        var port = builder.Configuration.GetValue("PORT", 10000);
+        if (port is < 1 or > 65535) throw new InvalidOperationException("Invalid Render port.");
+        builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+    }
+    if (render && !freeIngress)
+    {
+        var networks = builder.Configuration["ReverseProxy:TrustedNetworks"]?
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(System.Net.IPNetwork.Parse).ToArray() ?? [];
+        if (networks.Length == 0 || networks.Any(n => n.PrefixLength == 0))
+            throw new InvalidOperationException("Configure the trusted Render ingress CIDRs.");
+        builder.Services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            // Only trust the nearest internal load balancer, never arbitrary public senders.
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            options.ForwardLimit = 1;
+            options.KnownIPNetworks.Clear();
+            options.KnownProxies.Clear();
+            foreach (var network in networks) options.KnownIPNetworks.Add(network);
+        });
+    }
     builder.AddApiLogging();
     var connection = DatabaseSettings.Connection(builder.Configuration, builder.Environment.IsDevelopment());
     builder.Services.AddControllersWithViews(options =>
@@ -88,6 +115,7 @@ static async Task RunAsync(string[] args)
 
     app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("Application started"));
     app.Lifetime.ApplicationStopping.Register(() => app.Logger.LogInformation("Application stopping"));
+    if (render && !freeIngress) app.UseForwardedHeaders();
     app.UseApiRequestLogging();
     app.Use(async (context, next) =>
     {
@@ -123,6 +151,10 @@ static async Task RunAsync(string[] args)
         }
     });
     app.UseStatusCodePages();
+    // Render's internal HTTP probe must never query PostgreSQL or authenticate a cookie.
+    app.MapWhen(ctx => HttpMethods.IsGet(ctx.Request.Method) && ctx.Request.Path == "/api/health/live",
+        branch => branch.Run(ctx => Results.Ok(new HealthResponse("alive")).ExecuteAsync(ctx)));
+    if (freeIngress) app.UseRenderFreeIngress();
     if (!app.Environment.IsDevelopment())
     {
         app.UseHsts();
@@ -138,6 +170,11 @@ static async Task RunAsync(string[] args)
             await next();
         });
     }
+    var serveClient = app.Environment.IsProduction() &&
+        app.Environment.WebRootFileProvider.GetFileInfo("index.html").Exists;
+    if (freeIngress && !serveClient)
+        throw new InvalidOperationException("Missing compiled OpsBunker frontend.");
+    if (serveClient) app.UseClientFiles();
     app.UseRouting();
     app.UseRateLimiter();
     app.UseAuthentication();
@@ -148,6 +185,7 @@ static async Task RunAsync(string[] args)
         app.MapScalarApiReference(options => options.DisableAgent());
     }
     app.MapControllers().RequireAuthorization();
+    if (serveClient) app.MapClientRoutes();
     await app.RunAsync();
 }
 

@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: opsbunker
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeployTrigger: checksPass
+    healthCheckPath: /api/health/live
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ReverseProxy__RenderFreeIngress
+        value: "true"
+      - key: ConnectionStrings__OpsBunker
+        sync: false
+      - key: DataProtection__Certificate
+        sync: false

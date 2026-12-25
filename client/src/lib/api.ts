@@ -39,17 +39,34 @@ async function request(
     if (!csrf?.requestToken) throw new ApiError(502);
     headers.set("X-CSRF-TOKEN", csrf.requestToken);
   }
-  const timeout = AbortSignal.timeout(download ? 120000 : 12000);
-  const response = await fetch(path, {
-    method,
-    headers,
-    mode: "same-origin",
-    credentials: "same-origin",
-    redirect: "error",
-    cache: "no-store",
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  // A sleeping free-tier service can take a minute to answer the first session probe.
+  const wakeup =
+    import.meta.env.PROD &&
+    method === "GET" &&
+    (path === "/api/auth/me" || path === "/api/auth/csrf");
+  const timeout = AbortSignal.timeout(
+    download ? 120000 : wakeup ? 90000 : 12000,
+  );
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const send = () =>
+    fetch(path, {
+      method,
+      headers,
+      mode: "same-origin",
+      credentials: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+      signal: requestSignal,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  let response = await send();
+  // Retry a transient gateway response once, within the same deadline. Never replay writes.
+  if (wakeup && [502, 503, 504].includes(response.status)) {
+    await response.body?.cancel();
+    await new Promise((resolve) => window.setTimeout(resolve, 1500));
+    requestSignal.throwIfAborted();
+    response = await send();
+  }
   if (!response.ok) {
     if (
       response.status === 401 &&
@@ -139,7 +156,9 @@ export function errorMessage(error: unknown) {
         return "You don’t have access to this workspace.";
       case 429:
         return "Too many requests. Wait a minute before trying again.";
+      case 502:
       case 503:
+      case 504:
         return "OpsBunker is temporarily unavailable. Please try again shortly.";
     }
   }

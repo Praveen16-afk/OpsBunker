@@ -1,5 +1,7 @@
 # OpsBunker · Work entries, tags and projects
 
+For a single Render service backed by Neon, follow the [production setup guide](docs/deployment/README.md). The root Dockerfile builds React and ASP.NET Core together. The [Blueprint](render.yaml) tracks main and waits for CI. Development still uses the local Vite proxy.
+
 The React client authenticates one owner through the .NET 10 API with ASP.NET Core Identity and PostgreSQL. Projects and work entries persist in PostgreSQL. The workspace starts with no sample projects, work entries or activity.
 
 ## Owner settings
@@ -155,7 +157,9 @@ Use a fresh terminal for maintenance. Run this check before backups and reviewed
 ```powershell
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path $env:LOCALAPPDATA 'OpsBunker/dev18'
-$settings = Get-Content -LiteralPath "server/OpsBunker.API/appsettings.json" -Raw | ConvertFrom-Json
+[xml]$project = Get-Content -LiteralPath "server/OpsBunker.API/OpsBunker.API.csproj" -Raw
+$id = $project.Project.PropertyGroup.UserSecretsId
+$settings = Get-Content -LiteralPath (Join-Path $env:APPDATA "Microsoft/UserSecrets/$id/secrets.json") -Raw | ConvertFrom-Json
 $protected = ConvertTo-SecureString -String $settings.NativePostgres.AdminPasswordDpapi
 $env:PGPASSWORD = [Net.NetworkCredential]::new('', $protected).Password
 try {
@@ -180,7 +184,7 @@ Enter the email, then the passphrase twice, pressing Enter after each. All three
 
 ## Configuration
 
-The existing **server/OpsBunker.API/appsettings.json** holds the base settings. This checkout is in OneDrive and Git already tracks that file. Windows DPAPI protects the local database passwords for the current Windows account. Treat the file as sensitive, review changes privately and never stage credentials. Use User Secrets for new local secrets.
+The checked-in **server/OpsBunker.API/appsettings.json** contains public defaults only. The Windows development installation keeps the following three local sections in .NET User Secrets. The original Windows account protects these passwords with DPAPI. Treat the local store as sensitive and keep it out of source control.
 
 | Setting | Purpose |
 | --- | --- |
@@ -189,9 +193,9 @@ The existing **server/OpsBunker.API/appsettings.json** holds the base settings. 
 | `Compose.OPSBUNKER_PASSWORD` and `Compose.APP_PASSWORD` | Separate encrypted credentials for the optional Compose setup. |
 | `EntryLimits`, `Identity`, `Serilog` | Validation limits, password and lockout rules, logging levels. |
 
-The project excludes the sensitive base file from build and publish output. Run from the project directory or with `dotnet run --project server/OpsBunker.API` to load it. Published hosts must supply the required Identity and database settings and logging levels through host configuration. Owner passwords remain Identity hashes.
+The published API includes public Identity, EntryLimits and Serilog defaults. Development settings and local credentials stay outside the published files. Owner passwords remain Identity hashes.
 
-Environment overrides such as `ConnectionStrings__OpsBunker` take priority. Production must supply its own connection through the host secret store. A Windows-protected local connection works only in Development on the original account. To switch to User Secrets later, run `dotnet user-secrets init --project server/OpsBunker.API`, set `ConnectionStrings:OpsBunker` securely, remove that key from the local file and verify health after restarting.
+Environment overrides such as `ConnectionStrings__OpsBunker` take priority. Production uses its own host secrets. The development UserSecretsId is already set in the API project. Use the local secrets editor for `ConnectionStrings:OpsBunker`. Never paste credentials into shell arguments or build logs.
 
 ## Structured logging
 
@@ -238,10 +242,10 @@ Both jobs run independently on GitHub-hosted Ubuntu runners. The workflow has re
 
 | Job | Checks |
 | --- | --- |
-| Backend CI | Uses .NET 10, restores API packages and builds the API in Release mode. |
+| Backend CI | Uses .NET 10, restores locked API packages, builds the API in Release mode and verifies the combined Docker image without publishing it. |
 | Frontend CI | Uses Node.js 24 LTS, caches npm downloads by `client/package-lock.json`, runs `npm ci`, lints TypeScript and TSX with zero warnings allowed, runs the npm test script when present, then type-checks and builds with Vite. |
 
-The current checkout ignores the local xUnit project and the hosted backend job builds only the API. Run the [restore tests](#verify-the-restore-command-locally) locally. They provision their own disposable PostgreSQL instance. Never point them at a persistent database.
+The current checkout ignores the local xUnit project. CI verifies the API project and the root Docker build. Run the [restore tests](#verify-the-restore-command-locally) locally. They provision their own disposable PostgreSQL instance. Never point them at a persistent database.
 
 There is currently no client `test` script. The Playwright helper files depend on a separate disposable owner fixture. The workflow will run an npm test script automatically once configured and will fail if that script fails.
 
@@ -399,4 +403,4 @@ The client sends relative /api requests via Vite. It checks /api/auth/me before 
 
 The design-only preview.mjs script uses a synthetic profile for screenshots.
 
-The Compose definition remains a separate local option on 5434. Its two input variables match the keys under `Compose` in the local appsettings.json. For later use on Windows, strip each `dpapi:` prefix, decrypt with `ConvertTo-SecureString` and supply the values only in that process environment. Clear both variables when done. A fresh optional Compose setup needs distinct generated credentials. Neither value is needed for the native installation. Its network creation stalled on this machine. Do not switch the active development connection to it or mix the two database stores. The Docker initialization script alone does not provision the migrated Identity schema. Follow AGENTS.md before any Docker work. Never tear down, prune, restart Docker Desktop or alter unrelated resources.
+The Compose definition remains a separate local option on 5434. Its two input variables match the keys under `Compose` in the local .NET User Secrets store. For later use on Windows, strip each `dpapi:` prefix, decrypt with `ConvertTo-SecureString` and supply the values only in that process environment. Clear both variables when done. A fresh optional Compose setup needs distinct generated credentials. Neither value is needed for the native installation. Its network creation stalled on this machine. Do not switch the active development connection to it or mix the two database stores. The Docker initialization script alone does not provision the migrated Identity schema. Follow AGENTS.md before any Docker work. Never tear down, prune, restart Docker Desktop or alter unrelated resources.

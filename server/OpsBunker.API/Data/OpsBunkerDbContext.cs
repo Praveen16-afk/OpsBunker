@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using OpsBunker.API.Features.Auth;
@@ -11,8 +12,9 @@ using OpsBunker.API.Features.Settings;
 namespace OpsBunker.API.Data;
 
 public sealed class OpsBunkerDbContext(DbContextOptions<OpsBunkerDbContext> options)
-    : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>(options)
+    : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>(options), IDataProtectionKeyContext
 {
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<UserSettings> UserSettings => Set<UserSettings>();
     public DbSet<WorkEntry> WorkEntries => Set<WorkEntry>();
