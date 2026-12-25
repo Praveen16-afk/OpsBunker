@@ -25,6 +25,12 @@ try
 }
 catch (Exception error) when (error is not HostAbortedException)
 {
+    if (args is ["owner", ..])
+    {
+        Console.Error.WriteLine($"Owner [configuration] {OwnerFailure.Describe(error).Message}");
+        Environment.ExitCode = 1;
+        return;
+    }
     // The configured logger may not exist yet. Never let the runtime print
     // configuration or connection details from an unhandled startup failure.
     using var fallback = new Serilog.LoggerConfiguration()
@@ -35,9 +41,20 @@ catch (Exception error) when (error is not HostAbortedException)
 
 static async Task RunAsync(string[] args)
 {
-    var initializeOwner = args is ["owner", "init"];
+    var owner = args is ["owner", ..];
+    if (owner && args is not (["owner", "init" or "check"] or ["owner", "init" or "check", "--prompt"]))
+    {
+        Console.Error.WriteLine("Usage: owner check [--prompt] or owner init [--prompt]");
+        Environment.ExitCode = 1;
+        return;
+    }
     var restore = args is ["restore", ..];
-    var builder = WebApplication.CreateBuilder(initializeOwner || restore ? [] : args);
+    var builder = WebApplication.CreateBuilder(owner || restore ? [] : args);
+    if (owner && args.Length == 3 && !OwnerCommand.PromptForProduction(builder))
+    {
+        Environment.ExitCode = 1;
+        return;
+    }
     var render = builder.Environment.IsProduction() && builder.Configuration["RENDER"] == "true";
     var freeIngress = render && builder.Configuration.GetValue<bool>("ReverseProxy:RenderFreeIngress");
     if (builder.Environment.IsProduction() && (render || builder.Configuration["PORT"] != null))
@@ -63,8 +80,26 @@ static async Task RunAsync(string[] args)
             foreach (var network in networks) options.KnownIPNetworks.Add(network);
         });
     }
-    builder.AddApiLogging();
-    var connection = DatabaseSettings.Connection(builder.Configuration, builder.Environment.IsDevelopment());
+    // The CLI reports only allowlisted diagnostics, including during connection retries.
+    if (owner) builder.Logging.ClearProviders();
+    else builder.AddApiLogging();
+    if (owner && string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("OpsBunker")))
+    {
+        Console.Error.WriteLine("Owner [configuration] Missing database connection. For Production use --prompt.");
+        Environment.ExitCode = 1;
+        return;
+    }
+    string connection;
+    try
+    {
+        connection = DatabaseSettings.Connection(builder.Configuration, builder.Environment.IsDevelopment());
+    }
+    catch (Exception error) when (owner && error is InvalidOperationException or ArgumentException or FormatException)
+    {
+        Console.Error.WriteLine("Owner [configuration] Invalid database settings. Check syntax, VerifyFull and credential source.");
+        Environment.ExitCode = 1;
+        return;
+    }
     builder.Services.AddControllersWithViews(options =>
         options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
     builder.AddOwnerAuthentication();
@@ -97,19 +132,12 @@ static async Task RunAsync(string[] args)
             .RunAsync(args, terminal, Console.Out, CancellationToken.None);
         return;
     }
-    if (initializeOwner)
+    if (owner)
     {
-        try
-        {
-            await using var scope = app.Services.CreateAsyncScope();
-            Environment.ExitCode = await scope.ServiceProvider.GetRequiredService<OwnerCommand>().RunAsync();
-        }
-        catch (Exception)
-        {
-            app.Logger.LogError("Owner initialization failed");
-            Environment.ExitCode = 1;
-        }
-        await app.DisposeAsync();
+        await using var host = app;
+        await using var scope = host.Services.CreateAsyncScope();
+        Environment.ExitCode = await scope.ServiceProvider.GetRequiredService<OwnerCommand>()
+            .RunAsync(checkOnly: args[1] == "check");
         return;
     }
 

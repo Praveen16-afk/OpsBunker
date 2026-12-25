@@ -172,6 +172,31 @@ try {
 }
 ```
 
+## Check and initialize the production owner
+
+Use a fresh, private PowerShell window in the repository root. Verify the OpsBunker project and branch in Neon and choose the **direct** endpoint with pooling off. The database must already be migrated and the restricted application role provisioned. This command never migrates or grants permissions.
+
+```powershell
+Set-Location server/OpsBunker.API
+dotnet build -c Release
+if ($LASTEXITCODE) { throw 'Build failed' }
+$env:DOTNET_ENVIRONMENT = 'Production'
+$env:ASPNETCORE_ENVIRONMENT = 'Production'
+dotnet bin/Release/net10.0/OpsBunker.API.dll owner check --prompt
+```
+
+Enter the direct hostname alone twice, then the database password for `opsbunker_app` set on that branch. All prompts hide input. If `OwnerInit__ExpectedHost` is already configured, it supplies the second hostname for comparison. The prompt builds an in-memory connection for `opsbunker_prod` on port 5432 using VerifyFull. It avoids entering the password in a command, file or shell variable. The existing non-prompt mode still requires `ConnectionStrings__OpsBunker` and `OwnerInit__ExpectedHost` for Production.
+
+`owner check` runs read-only checks for database identity, role, schema, required tables, owner constraint, table grants and owner presence. If it reports an existing owner, stop. Only when it reports **Ready for owner init** run the following from the same directory.
+
+```powershell
+dotnet bin/Release/net10.0/OpsBunker.API.dll owner init --prompt
+```
+
+Repeat the database prompts. Then enter your new OpsBunker login email and a separate unique passphrase twice. Close this terminal when done. To verify creation or resolve an interrupted write, repeat the read-only check. Never insert an Identity user manually.
+
+On failure, share only the sanitized `Owner [...]` lines. The CLI retries selected transient connection failures up to twice before verification. It never retries owner writes. A `28P01` means PostgreSQL rejected the database role password. Verify the role and branch before changing anything. A `TLS_FAILED` calls for checking the direct hostname, local clock and certificate trust. Keep certificate verification enabled. For a `[target]` failure, verify the database, role permissions and applied migrations before proceeding.
+
 ## Create your owner once
 
 Use a private, interactive terminal. Do not pipe credentials, put them in arguments or use a recorded terminal. Use a unique development-only passphrase.
